@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs k3s over a loop-backed volume group vg0, applies the LocalPV-LVM
 # component a dedicated server's seed writes, and proves that a 1Gi claim binds
-# a 1Gi logical volume while a claim larger than vg0's free space stays Pending
-# with no logical volume made for it.
+# a 1Gi logical volume its pod writes and reads back, that the driver's node and
+# controller pods run with no restart, and that a claim larger than vg0's free
+# space stays Pending with no logical volume made for it.
 # Usage: sudo scripts/ci/localpv-lvm-proof.sh, from the cluster directory, on a
 #   disposable VM, since it installs k3s and creates a volume group.
 # It exists because only a running kernel, LVM and kubelet show what the
@@ -13,7 +14,7 @@ component=clusterbases/localpv-lvm
 k3s_version=v1.36.3+k3s1
 k3s_sha256=2f98a9f8fe5782479ee2d54e70a1b10a7f6fd4cae8d38ed3098452dc6eed76b5
 k3s_image=registry.rancher.com/rancher/k3s-upgrade:v1.36.3-k3s1@sha256:2444dd12ac03486408b99d059ed04383b78f4b536f1cba8d55a7e753aac4f962
-pause_image=registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a
+claim_image=docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
 vg_image=/var/tmp/mitstack-vg0.img
 vg_size=4G
 fits=1Gi
@@ -43,6 +44,40 @@ diagnose() {
   tail -n 100 /var/log/mitstack-k3s.log
   echo "::endgroup::"
 }
+
+lvm_pods_running() {
+  local pods component name phase restarts r seen=""
+  pods=$(kubectl -n kube-system get pods -l role=openebs-lvm \
+    -o jsonpath='{range .items[*]}{.metadata.labels.openebs\.io/component-name}{" "}{.metadata.name}{" "}{.status.phase}{" "}{.status.containerStatuses[*].restartCount}{"\n"}{end}') ||
+    fail "could not list the LocalPV-LVM pods"
+  printf '%s\n' "$pods"
+  while read -r component name phase restarts; do
+    [ -n "$name" ] || continue
+    [ "$phase" = Running ] || fail "pod ${name} is ${phase}, want Running"
+    for r in $restarts; do
+      [ "$r" -eq 0 ] || fail "pod ${name} restarted ${r} times, want none"
+    done
+    seen="$seen $component "
+  done <<<"$pods"
+  for component in openebs-lvm-node openebs-lvm-controller; do
+    case "$seen" in *" $component "*) ;; *) fail "no ${component} pod runs" ;; esac
+  done
+  echo "localpv-lvm-proof: PASS: every LocalPV-LVM pod is Running with no restart"
+}
+
+# The line names the volume, so a read can only match what this pod wrote to it.
+write_and_read() {
+  local pod=$1 volume=$2 want got
+  want="written by pod ${pod} to volume ${volume}"
+  kubectl -n default exec "$pod" -- sh -c "printf '%s\n' \"\$1\" >/data/proof && sync" sh "$want" ||
+    fail "pod ${pod} could not write to its volume"
+  got=$(kubectl -n default exec "$pod" -- cat /data/proof) || fail "pod ${pod} could not read its volume back"
+  [ "$got" = "$want" ] || fail "pod ${pod} read back '${got}', want '${want}'"
+  echo "localpv-lvm-proof: PASS: pod ${pod} wrote '${want}' to /data and read it back"
+}
+
+# Sourced, the script only defines its checks, so a test can run each alone.
+(return 0 2>/dev/null) && return 0
 
 [ "$(id -u)" -eq 0 ] || fail "run as root, since it installs k3s and creates a volume group"
 [ -d "$component" ] || fail "$component does not exist, so a dedicated server's seed carries no LocalPV-LVM component to apply"
@@ -108,8 +143,9 @@ metadata:
   name: ${name}
 spec:
   containers:
-    - name: pause
-      image: ${pause_image}
+    - name: claim
+      image: ${claim_image}
+      command: [sleep, "3600"]
       volumeMounts:
         - name: data
           mountPath: /data
@@ -130,6 +166,8 @@ lvs --units b -o lv_name,vg_name,lv_size vg0
 size=$(lvs --noheadings --nosuffix --units b -o lv_size "vg0/${volume}" | tr -d '[:space:]')
 [ "$size" = "$fits_bytes" ] || fail "claim fits bound ${volume}, whose logical volume is ${size} bytes, want ${fits_bytes}"
 echo "localpv-lvm-proof: PASS: the ${fits} claim bound logical volume vg0/${volume} of ${size} bytes"
+kubectl -n default get pvc fits
+write_and_read fits "$volume"
 echo "::endgroup::"
 
 echo "::group::a ${too_big} claim, larger than vg0's free space"
@@ -149,4 +187,9 @@ lvs --units b -o lv_name,vg_name,lv_size vg0
 volumes=$(lvs --noheadings -o lv_name vg0 | tr -d ' ' | grep -c . || true)
 [ "$volumes" -eq 1 ] || fail "vg0 holds ${volumes} logical volumes, want only vg0/${volume} of claim fits"
 echo "localpv-lvm-proof: PASS: claim too-big stayed Pending for ${pending_seconds}s and vg0 holds no logical volume for it"
+echo "::endgroup::"
+
+echo "::group::the LocalPV-LVM pods after every claim"
+kubectl -n kube-system get pods -l role=openebs-lvm -o wide
+lvm_pods_running
 echo "::endgroup::"
