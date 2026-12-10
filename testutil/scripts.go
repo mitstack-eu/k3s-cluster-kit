@@ -137,17 +137,17 @@ func NewFakeEnrolment(t *testing.T, token string, statuses ...int) *FakeEnrolmen
 	f.Config.ErrorLog = log.New(io.Discard, "", 0)
 	f.StartTLS()
 	t.Cleanup(f.Close)
-	f.CAFile = WriteTemp(t, "ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.Server.Certificate().Raw})))
-	pre := exec.Command("curl", "-fsS", "--max-time", "10", f.Server.URL+"/preflight")
+	f.CAFile = WriteTemp(t, "ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.Certificate().Raw})))
+	pre := exec.Command("curl", "-fsS", "--max-time", "10", f.URL+"/preflight")
 	pre.Env = []string{"PATH=" + os.Getenv("PATH"), "CURL_CA_BUNDLE=" + f.CAFile, "SSL_CERT_FILE=" + f.CAFile}
 	out, err := pre.CombinedOutput()
 	FatalIf(t, err != nil, "curl cannot reach the test enrolment server over TLS, so no run below would reach it either: %v\n%s", err, out)
 	return f
 }
 
-func (f *FakeEnrolment) Endpoint() string { return f.Server.URL + EnrolEndpointPath }
+func (f *FakeEnrolment) Endpoint() string { return f.URL + EnrolEndpointPath }
 
-func (f *FakeEnrolment) RefreshURL() string { return f.Server.URL + RefreshEndpointPath }
+func (f *FakeEnrolment) RefreshURL() string { return f.URL + RefreshEndpointPath }
 
 func (f *FakeEnrolment) serve(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/preflight" {
@@ -155,7 +155,7 @@ func (f *FakeEnrolment) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw, _ := io.ReadAll(r.Body)
-	withToken, sawClient := ScanCmdlines(f.token, f.Server.URL)
+	withToken, sawClient := ScanCmdlines(f.token, f.URL)
 	f.mu.Lock()
 	n := len(f.requests)
 	f.requests = append(f.requests, RecordedEnrolRequest{Method: r.Method, Path: r.URL.Path, Authorization: r.Header.Get("Authorization"),

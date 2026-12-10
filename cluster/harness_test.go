@@ -379,7 +379,7 @@ func newFakeMetadata(t *testing.T, answers map[string]metadataAnswer) *fakeMetad
 		}
 		testutil.Reply(w, cmp.Or(a.status, http.StatusOK), a.body)
 	}))
-	t.Cleanup(md.Server.Close)
+	t.Cleanup(md.Close)
 	return md
 }
 
@@ -1094,10 +1094,10 @@ func newFakeK3sFeeds(t *testing.T) *fakeK3sFeeds {
 	t.Helper()
 	f := &fakeK3sFeeds{answers: map[string]httpAnswer{k3sChannelsPath: {http.StatusOK, cannedK3sChannels}, k3sReleasesPath: {http.StatusOK, cannedK3sReleases}}, queries: map[string][]string{}}
 	f.Server = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
-	f.Server.Config.ErrorLog = log.New(io.Discard, "", 0)
-	f.Server.StartTLS()
-	t.Cleanup(f.Server.Close)
-	f.caFile = testutil.WriteTemp(t, "ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.Server.Certificate().Raw})))
+	f.Config.ErrorLog = log.New(io.Discard, "", 0)
+	f.StartTLS()
+	t.Cleanup(f.Close)
+	f.caFile = testutil.WriteTemp(t, "ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.Certificate().Raw})))
 	return f
 }
 

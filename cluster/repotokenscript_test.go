@@ -150,12 +150,12 @@ func newFakeKubeAPI(t *testing.T, opts ...fakeKubeOption) *fakeKubeAPI {
 		opt(f)
 	}
 	f.Server = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
-	f.Server.Config.ErrorLog = log.New(io.Discard, "", 0)
-	f.Server.TLS = &tls.Config{Certificates: []tls.Certificate{selfSignedLoopbackCert(t)}}
-	f.Server.StartTLS()
-	t.Cleanup(f.Server.Close)
-	f.caFile = testutil.WriteTemp(t, "kube-ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.Server.Certificate().Raw})))
-	out, err := exec.Command("curl", "-fsS", "--max-time", "10", "--cacert", f.caFile, f.Server.URL+"/preflight").CombinedOutput()
+	f.Config.ErrorLog = log.New(io.Discard, "", 0)
+	f.TLS = &tls.Config{Certificates: []tls.Certificate{selfSignedLoopbackCert(t)}}
+	f.StartTLS()
+	t.Cleanup(f.Close)
+	f.caFile = testutil.WriteTemp(t, "kube-ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.Certificate().Raw})))
+	out, err := exec.Command("curl", "-fsS", "--max-time", "10", "--cacert", f.caFile, f.URL+"/preflight").CombinedOutput()
 	testutil.FatalIf(t, err != nil, "curl cannot reach the fake API server over TLS with its CA, so no run below would reach it either: %v\n%s", err, out)
 	return f
 }
