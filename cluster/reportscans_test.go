@@ -54,12 +54,7 @@ func (f fakeScanners) ran(t *testing.T) bool {
 
 func (f fakeScanners) launchArgs(t *testing.T) []string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(f.launcher, "args"))
-	if os.IsNotExist(err) {
-		return nil
-	}
-	testutil.FatalIf(t, err != nil, "reading the fake systemd-run's arguments: %v", err)
-	return strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	return testutil.RecordedLines(t, "the fake systemd-run's arguments", filepath.Join(f.launcher, "args"))
 }
 
 // largestScanSummary is a kept summary of exactly the report's file bound whose JSON text the report re-encodes within its text bound.

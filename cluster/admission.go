@@ -21,7 +21,7 @@ const (
 
 	// podSecurityRule names the fixture Pod Security restricted refuses, which no Kyverno policy does.
 	podSecurityRule      = "pod-security-restricted"
-	podSecurityProbePath = "admission/probes/pod-security-restricted.yaml"
+	podSecurityProbePath = "admission/testdata/pod-security-restricted.yaml"
 
 	defaultDenyGenerator = "mitstack-generate-default-deny"
 
@@ -40,7 +40,7 @@ var refusingPolicies = []string{
 	"mitstack-require-image-digest", "mitstack-disallow-host-path",
 }
 
-//go:embed admission/policies/*.yaml admission/tests/*/refused.yaml admission/tests/mitstack-verify-node-agent-signature/other-identity.yaml admission/probes/pod-security-restricted.yaml
+//go:embed admission/policies/*.yaml admission/tests/*/refused.yaml admission/tests/mitstack-verify-node-agent-signature/other-identity.yaml admission/testdata/pod-security-restricted.yaml
 var admissionSource embed.FS
 
 // kyvernoApplication applies server-side, since Kyverno's CRDs are larger than the annotation a client-side apply writes.

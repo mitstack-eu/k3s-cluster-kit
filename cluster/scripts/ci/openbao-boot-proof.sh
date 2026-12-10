@@ -73,7 +73,10 @@ echo "::endgroup::"
 
 echo "::group::a fake GitHub on the host, for the init Job's commit"
 host_ip=$(hostname -I | awk '{print $1}')
-python3 -I - "$github_port" "$work/repo" >"$work/github.log" 2>&1 <<'PY' &
+# Semgrep's shell parser refuses a here-document on a backgrounded command, so
+# the group backgrounds it and exec leaves python itself as $!.
+{
+exec python3 -I - "$github_port" "$work/repo" <<'PY'
 import base64, http.server, json, os, sys
 
 port, repo = int(sys.argv[1]), sys.argv[2]
@@ -114,6 +117,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
 
 http.server.ThreadingHTTPServer(("0.0.0.0", port), Fake).serve_forever()
 PY
+} >"$work/github.log" 2>&1 &
 github_pid=$!
 echo "fake GitHub at http://${host_ip}:${github_port}"
 echo "::endgroup::"

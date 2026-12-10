@@ -10,9 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
-	"encoding/pem"
 	"io"
-	"log"
 	"math/big"
 	"net"
 	"net/http"
@@ -149,13 +147,8 @@ func newFakeKubeAPI(t *testing.T, opts ...fakeKubeOption) *fakeKubeAPI {
 	for _, opt := range opts {
 		opt(f)
 	}
-	f.Server = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
-	f.Server.Config.ErrorLog = log.New(io.Discard, "", 0)
-	f.Server.TLS = &tls.Config{Certificates: []tls.Certificate{selfSignedLoopbackCert(t)}}
-	f.Server.StartTLS()
-	t.Cleanup(f.Server.Close)
-	f.caFile = testutil.WriteTemp(t, "kube-ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.Server.Certificate().Raw})))
-	out, err := exec.Command("curl", "-fsS", "--max-time", "10", "--cacert", f.caFile, f.Server.URL+"/preflight").CombinedOutput()
+	f.Server, f.caFile = testutil.StartQuietTLS(t, http.HandlerFunc(f.serve), &tls.Config{Certificates: []tls.Certificate{selfSignedLoopbackCert(t)}})
+	out, err := exec.Command("curl", "-fsS", "--max-time", "10", "--cacert", f.caFile, f.URL+"/preflight").CombinedOutput()
 	testutil.FatalIf(t, err != nil, "curl cannot reach the fake API server over TLS with its CA, so no run below would reach it either: %v\n%s", err, out)
 	return f
 }
@@ -267,12 +260,16 @@ func TestRepoTokenScript_AgainstTheRefreshEndpoint(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusFailedDependency, http.StatusServiceUnavailable} {
 		t.Run("a "+strconv.Itoa(status)+" makes one attempt and patches nothing", func(t *testing.T) {
 			t.Parallel()
-			runRefresh(t, testutil.FixtureReportToken, []int{status}, "").refused(t, "a "+strconv.Itoa(status), 1)
+			r := runRefresh(t, testutil.FixtureReportToken, []int{status}, "")
+			r.refused(t, "a "+strconv.Itoa(status), 1)
+			testutil.FailIf(t, status == http.StatusServiceUnavailable && !strings.Contains(r.run.Stderr, "HTTP 503"), "the refresh's stderr on a 503 = %q; want it to name HTTP 503", r.run.Stderr)
 		})
 	}
-	t.Run("a connection failure patches nothing", func(t *testing.T) {
+	t.Run("a connection failure patches nothing and says so", func(t *testing.T) {
 		t.Parallel()
-		runRefresh(t, testutil.FixtureReportToken, nil, "").refused(t, "a connection failure", 0)
+		r := runRefresh(t, testutil.FixtureReportToken, nil, "")
+		r.refused(t, "a connection failure", 0)
+		testutil.FailIf(t, !strings.Contains(r.run.Stderr, "mitstack-repo-token: "), "on a connection failure the refresh printed no line of its own:\n%s", r.run.Stderr)
 	})
 	for _, body := range []struct{ name, text string }{
 		{"a body that is not JSON", "refreshed\n"},

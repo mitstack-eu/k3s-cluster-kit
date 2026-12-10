@@ -3,6 +3,7 @@ package testutil
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -129,25 +130,32 @@ type FakeEnrolment struct {
 	requests []RecordedEnrolRequest
 }
 
+// StartQuietTLS serves h over TLS, with cfg's certificate when cfg holds one, logging no handshake errors, and returns the server and a file holding its CA.
+func StartQuietTLS(t *testing.T, h http.Handler, cfg *tls.Config) (*httptest.Server, string) {
+	t.Helper()
+	s := httptest.NewUnstartedServer(h)
+	s.Config.ErrorLog = log.New(io.Discard, "", 0)
+	s.TLS = cfg
+	s.StartTLS()
+	t.Cleanup(s.Close)
+	return s, WriteTemp(t, "ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw})))
+}
+
 func NewFakeEnrolment(t *testing.T, token string, statuses ...int) *FakeEnrolment {
 	t.Helper()
 	FatalIf(t, len(statuses) == 0, "newFakeEnrolment needs at least one status to answer with")
 	f := &FakeEnrolment{token: token, statuses: statuses, okBody: EnrolResponseBody}
-	f.Server = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
-	f.Server.Config.ErrorLog = log.New(io.Discard, "", 0)
-	f.Server.StartTLS()
-	t.Cleanup(f.Server.Close)
-	f.CAFile = WriteTemp(t, "ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.Server.Certificate().Raw})))
-	pre := exec.Command("curl", "-fsS", "--max-time", "10", f.Server.URL+"/preflight")
+	f.Server, f.CAFile = StartQuietTLS(t, http.HandlerFunc(f.serve), nil)
+	pre := exec.Command("curl", "-fsS", "--max-time", "10", f.URL+"/preflight")
 	pre.Env = []string{"PATH=" + os.Getenv("PATH"), "CURL_CA_BUNDLE=" + f.CAFile, "SSL_CERT_FILE=" + f.CAFile}
 	out, err := pre.CombinedOutput()
 	FatalIf(t, err != nil, "curl cannot reach the test enrolment server over TLS, so no run below would reach it either: %v\n%s", err, out)
 	return f
 }
 
-func (f *FakeEnrolment) Endpoint() string { return f.Server.URL + EnrolEndpointPath }
+func (f *FakeEnrolment) Endpoint() string { return f.URL + EnrolEndpointPath }
 
-func (f *FakeEnrolment) RefreshURL() string { return f.Server.URL + RefreshEndpointPath }
+func (f *FakeEnrolment) RefreshURL() string { return f.URL + RefreshEndpointPath }
 
 func (f *FakeEnrolment) serve(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/preflight" {
@@ -155,7 +163,7 @@ func (f *FakeEnrolment) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw, _ := io.ReadAll(r.Body)
-	withToken, sawClient := ScanCmdlines(f.token, f.Server.URL)
+	withToken, sawClient := ScanCmdlines(f.token, f.URL)
 	f.mu.Lock()
 	n := len(f.requests)
 	f.requests = append(f.requests, RecordedEnrolRequest{Method: r.Method, Path: r.URL.Path, Authorization: r.Header.Get("Authorization"),
@@ -248,16 +256,22 @@ func NewFakeTool(t *testing.T, name, stdout, stderr string, exit int, answers ..
 	return f
 }
 
-func (f FakeTool) Runs(t *testing.T) [][]string {
+// RecordedLines is each line a fake wrote to path, and none when it never wrote the file.
+func RecordedLines(t *testing.T, what, path string) []string {
 	t.Helper()
-	raw, err := os.ReadFile(f.runsFile)
+	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	FatalIf(t, err != nil, "reading the fake tool's runs: %v", err)
+	FatalIf(t, err != nil, "reading %s: %v", what, err)
+	return strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+}
+
+func (f FakeTool) Runs(t *testing.T) [][]string {
+	t.Helper()
 	var out [][]string
 	run := []string{}
-	for _, line := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
+	for _, line := range RecordedLines(t, "the fake tool's runs", f.runsFile) {
 		if line == FakeToolRunEnd {
 			out, run = append(out, run), []string{}
 			continue

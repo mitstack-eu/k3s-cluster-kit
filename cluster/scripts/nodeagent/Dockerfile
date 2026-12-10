@@ -25,3 +25,5 @@ COPY --chmod=0644 scripts/nodeagent/collect.sh scripts/mitstack-patch-check.sh s
 COPY --chmod=0644 scripts/nodeagent/in-cluster.kubeconfig /opt/mitstack/in-cluster.kubeconfig
 RUN MITSTACK_SCAN_TOOLS=/opt/mitstack/scan-tools python3 -I /opt/mitstack/mitstack-scan.py check
 ENV PATH=/opt/mitstack:$PATH
+# A numeric id, which the kubelet can check against runAsNonRoot; the host container asks for root in its own securityContext.
+USER 10001

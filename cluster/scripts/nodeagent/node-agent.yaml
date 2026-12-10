@@ -1,6 +1,6 @@
 # The node report, the repository-token refresh and the metadata probe, with
 # the rights ADR 0087 grants each. The seed splices the pinned image digest in
-# at @NODE_AGENT_IMAGE@, and a new digest reaches the cluster by one commit.
+# at __NODE_AGENT_IMAGE__, and a new digest reaches the cluster by one commit.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -262,7 +262,7 @@ spec:
         fsGroup: 10001
       containers:
       - name: report
-        image: @NODE_AGENT_IMAGE@
+        image: __NODE_AGENT_IMAGE__
         command: [/bin/sh, -c, "sleep 120; while :; do mitstack-report; sleep 300; done"]
         env:
         - name: HOME
@@ -270,7 +270,7 @@ spec:
         - name: KUBECONFIG
           value: /opt/mitstack/in-cluster.kubeconfig
         - name: REPORT_PROOF_SCRIPT
-          value: @REPORT_PROOF_SCRIPT@
+          value: __REPORT_PROOF_SCRIPT__
         securityContext:
           runAsNonRoot: true
           runAsUser: 10001
@@ -287,10 +287,12 @@ spec:
         - {name: api-token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
         - {name: tmp, mountPath: /tmp}
       - name: host
-        image: @NODE_AGENT_IMAGE@
+        image: __NODE_AGENT_IMAGE__
         command: [/bin/sh, -c, "while :; do mitstack-host; sleep 300; done"]
         securityContext:
           privileged: true
+          runAsUser: 0
+          readOnlyRootFilesystem: true
         resources:
           requests: {cpu: 10m, memory: 64Mi}
           limits: {cpu: "1", memory: 512Mi}
@@ -338,7 +340,7 @@ spec:
             fsGroup: 10001
           containers:
           - name: refresh
-            image: @NODE_AGENT_IMAGE@
+            image: __NODE_AGENT_IMAGE__
             command: [mitstack-repo-token]
             env:
             - name: HOME
@@ -373,12 +375,21 @@ metadata:
   namespace: mitstack-metadata-probe
   annotations:
     argocd.argoproj.io/sync-wave: "1"
+    # A Job's pod template cannot change in place, so Argo CD deletes and
+    # recreates the Job whenever it syncs it.
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
 spec:
   backoffLimit: 0
   template:
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
       containers:
       - name: probe
         image: quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
@@ -400,6 +411,11 @@ spec:
             [ -z "$err" ] || printf '%s\n' "$err"
           done
           exit 0
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
         resources:
           requests: {cpu: 10m, memory: 16Mi}
           limits: {cpu: 100m, memory: 64Mi}

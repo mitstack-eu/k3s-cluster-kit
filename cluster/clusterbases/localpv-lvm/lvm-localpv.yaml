@@ -1906,6 +1906,9 @@ spec:
           hostPath:
             path: "/var/lib/kubelet/"
             type: Directory
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
 ---
 # Source: lvm-localpv/templates/lvm-controller.yaml
 apiVersion: apps/v1
@@ -2037,6 +2040,9 @@ spec:
       volumes:
         - name: socket-dir
           emptyDir: {}
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
 ---
 # Source: lvm-localpv/charts/crds/templates/lvmnode.yaml
 ##############################################

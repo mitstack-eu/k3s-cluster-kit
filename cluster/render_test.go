@@ -125,18 +125,9 @@ func TestRenderUserData_CiliumHelmChartCarriesHubbleAndTheBriefsValues(t *testin
 
 func assertOneOperatorRollingInPlace(t *testing.T, what string, values map[string]any) {
 	t.Helper()
-	for _, v := range []struct {
-		path []string
-		want any
-	}{
-		{[]string{"operator", "replicas"}, 1},
-		{[]string{"operator", "updateStrategy", "rollingUpdate", "maxSurge"}, 0},
-		{[]string{"operator", "updateStrategy", "rollingUpdate", "maxUnavailable"}, 1},
-	} {
-		got := testutil.Dig(values, v.path...)
-		testutil.FailIf(t, !reflect.DeepEqual(got, v.want), "%s: %s = %#v, want %#v: the operator runs on the host network and one node cannot schedule a second hostNetwork operator pod, so a second replica or a surge stays Pending and a rollout never completes",
-			what, strings.Join(v.path, "."), got, v.want)
-	}
+	testutil.AssertPaths(t, what+" (the operator runs on the host network and one node cannot schedule a second hostNetwork operator pod, so a second replica or a surge stays Pending and a rollout never completes)", values, map[string]any{
+		"operator.replicas": 1, "operator.updateStrategy.rollingUpdate.maxSurge": 0, "operator.updateStrategy.rollingUpdate.maxUnavailable": 1,
+	})
 }
 
 func assertNoCredentialKeys(t *testing.T, what string, v any) {
@@ -239,9 +230,7 @@ func TestRenderUserData_VerifiedInstallerPinsTheInstallerAndBinaryDigestsRunsBlo
 	body := cc.Installer(t).Content
 	v := PinnedVersions
 
-	for _, needle := range []string{v.K3sImage, "/opt/k3s", v.K3sSHA256, v.K3sInstaller.Image, v.K3sInstaller.Path, v.K3sInstaller.SHA256, "sha256sum", "/usr/local/bin/k3s"} {
-		testutil.FailIf(t, !strings.Contains(body, needle), "the verified installer does not contain %q", needle)
-	}
+	testutil.AssertNamesAll(t, "the verified installer", body, v.K3sImage, "/opt/k3s", v.K3sSHA256, v.K3sInstaller.Image, v.K3sInstaller.Path, v.K3sInstaller.SHA256, "sha256sum", "/usr/local/bin/k3s")
 	testutil.FailIf(t, strings.Contains(body, "://"), "the verified installer names a URL, want each artifact copied from an image by digest:\n%s", body)
 	for _, env := range []string{
 		`INSTALL_K3S_SKIP_DOWNLOAD=["']?true["']?`,
@@ -277,9 +266,7 @@ func TestRenderUserData_EveryVersionInputReachesTheDocument(t *testing.T) {
 	_, cc := renderCC(t, in)
 
 	installer := cc.Installer(t).Content
-	for _, needle := range []string{in.Versions.K3sImage, strings.Repeat("a", 64), in.Versions.K3sInstaller.Image, strings.Repeat("c", 64)} {
-		testutil.FailIf(t, !strings.Contains(installer, needle), "the installer rendered with changed versions does not contain %q", needle)
-	}
+	testutil.AssertNamesAll(t, "the installer rendered with changed versions", installer, in.Versions.K3sImage, strings.Repeat("a", 64), in.Versions.K3sInstaller.Image, strings.Repeat("c", 64))
 	if !regexp.MustCompile(`INSTALL_K3S_VERSION=["']?v1\.37\.1\+k3s1["']?`).MatchString(installer) {
 		t.Error("the installer does not install the K3sVersion it was rendered with")
 	}

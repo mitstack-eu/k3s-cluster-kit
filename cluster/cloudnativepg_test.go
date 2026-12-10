@@ -263,17 +263,10 @@ func TestDatabaseSlicesPolicy_GrantsEachPodExactlyItsAllows(t *testing.T) {
 }
 
 const (
-	// wantCloudNativePGTree is what `git rev-parse v0.5.0:cloudnative-pg` answers in mitstack-eu/cluster-bases.
+	// wantCloudNativePGTree is what `git rev-parse v0.6.0:cloudnative-pg` answers in mitstack-eu/cluster-bases.
 	wantCloudNativePGTree        = "761b32a055880d3840d5500a49b80205d30f1877"
 	wantCloudNativePGApplication = "cluster/cloudnative-pg.yaml"
 )
-
-func cloudSeed(t *testing.T) map[string]string {
-	t.Helper()
-	seed, err := RenderSeed(PinnedVersions, testutil.FixtureIngressIPv4, testutil.FixtureRepoURL)
-	testutil.FatalIf(t, err != nil, "RenderSeed: %v", err)
-	return seed
-}
 
 func dedicatedSeed(t *testing.T) map[string]string {
 	t.Helper()
@@ -285,7 +278,7 @@ func dedicatedSeed(t *testing.T) map[string]string {
 // everyServerSeed is the repository a Cloud and a dedicated server each receive.
 func everyServerSeed(t *testing.T) map[string]func(t *testing.T) map[string]string {
 	t.Helper()
-	return map[string]func(t *testing.T) map[string]string{"a Cloud server": cloudSeed, "a dedicated server": dedicatedSeed}
+	return map[string]func(t *testing.T) map[string]string{"a Cloud server": renderGoldenSeedWithClusterBases, "a dedicated server": dedicatedSeed}
 }
 
 func TestSeed_CarriesEachClusterBasesComponentAsTheReleaseHoldsIt(t *testing.T) {
@@ -293,7 +286,7 @@ func TestSeed_CarriesEachClusterBasesComponentAsTheReleaseHoldsIt(t *testing.T) 
 		server, dir, tree string
 		seed              func(t *testing.T) map[string]string
 	}{
-		{"a Cloud server", wantCloudNativePGDir, wantCloudNativePGTree, cloudSeed},
+		{"a Cloud server", wantCloudNativePGDir, wantCloudNativePGTree, renderGoldenSeedWithClusterBases},
 		{"a dedicated server", wantCloudNativePGDir, wantCloudNativePGTree, dedicatedSeed},
 		{"a dedicated server", wantLocalPVLVMDir, wantLocalPVLVMTree, dedicatedSeed},
 	} {
@@ -344,7 +337,7 @@ func TestDatabaseSlicesPolicy_EveryServersRepositoryCarriesIt(t *testing.T) {
 			files := seed(t)
 			databaseSlicesPolicyIn(t, files)
 
-			testutil.AssertSameBytes(t, server+"'s "+wantDatabaseSlicesPolicy, files[wantDatabaseSlicesPolicy], testutil.ReadGolden(t, filepath.Join(goldenSeedDir(), filepath.Base(wantDatabaseSlicesPolicy))))
+			testutil.AssertSameBytes(t, server+"'s "+wantDatabaseSlicesPolicy, files[wantDatabaseSlicesPolicy], testutil.TestRepoFile(t, filepath.Join(goldenSeedDir(), filepath.Base(wantDatabaseSlicesPolicy))))
 		})
 	}
 }

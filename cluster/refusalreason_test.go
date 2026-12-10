@@ -3,7 +3,6 @@ package cluster
 // refusalreason_test.go pins how the enrol and refresh scripts print the platform's refusal reason.
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -25,7 +24,7 @@ const literalEscapes = `refused \033[31mRED\033[0m then \nfake-line\c cut-tail`
 
 const realControls = "refused\x1b[31m RED\r\nfake-line\tmore\x07 tail-end"
 
-const unicodeControls = "refusé über\u009b31m\u0085next line para‮evil tail-end"
+const unicodeControls = "refusé über\u009b31m\u0085next\u2028line\u2029para\u202eevil tail-end"
 
 var longReason = "GitHub said: " + strings.Repeat("abcdefghij", 200)[:2000-len("GitHub said: ")]
 
@@ -54,17 +53,13 @@ var refusalCases = []refusalCase{
 	{
 		name: "real control characters", errorText: realControls,
 		check: func(t *testing.T, reason string) {
-			for _, part := range []string{"refused", "[31m RED", "fake-line", "more", "tail-end"} {
-				testutil.FailIf(t, !strings.Contains(reason, part), "the reason printed is %q, want the printable text %q of the error kept", reason, part)
-			}
+			testutil.AssertNamesAll(t, "the reason printed, "+strconv.Quote(reason)+",", reason, "refused", "[31m RED", "fake-line", "more", "tail-end")
 		},
 	},
 	{
 		name: "unicode controls and separators", errorText: unicodeControls,
 		check: func(t *testing.T, reason string) {
-			for _, part := range []string{"refusé", "über", "31m", "next", "line", "para", "evil", "tail-end"} {
-				testutil.FailIf(t, !strings.Contains(reason, part), "the reason printed is %q, want the printable text %q of the error kept", reason, part)
-			}
+			testutil.AssertNamesAll(t, "the reason printed, "+strconv.Quote(reason)+",", reason, "refusé", "über", "31m", "next", "line", "para", "evil", "tail-end")
 			for _, r := range reason {
 				testutil.FailIf(t, unprintable(r), "the reason printed carries the unprintable character %U: %q", r, reason)
 			}
@@ -78,13 +73,6 @@ var refusalCases = []refusalCase{
 			testutil.FailIf(t, !strings.HasPrefix(longReason, reason), "the reason printed is not the start of the platform's error: %q", testutil.Truncate(reason, 80))
 		},
 	},
-}
-
-func errorBody(t *testing.T, text string) string {
-	t.Helper()
-	raw, err := json.Marshal(map[string]string{"error": text})
-	testutil.FatalIf(t, err != nil, "encoding the error body: %v", err)
-	return string(raw) + "\n"
 }
 
 func unprintable(r rune) bool {
@@ -129,7 +117,7 @@ func TestEnrolScript_A4xxReasonReachesStderrAsSanitisedText(t *testing.T) {
 			t.Parallel()
 			script, env := renderedEnrolment(t)
 			srv := testutil.NewFakeEnrolment(t, testutil.FixtureEnrolmentToken, http.StatusFailedDependency)
-			srv.AnswerStatusWith(http.StatusFailedDependency, errorBody(t, tc.errorText))
+			srv.AnswerStatusWith(http.StatusFailedDependency, testutil.EnrolAnswer(t, map[string]any{"error": tc.errorText}))
 			why := "a 424 with " + tc.name
 
 			run := runEnrolScript(t, script.Content, env, srv.Endpoint(), srv.CAFile, enrolRefusalBound)
@@ -162,7 +150,7 @@ func TestRepoTokenScript_A4xxNamesTheStatusAndTheSanitisedReasonAndPatchesNothin
 			}
 			why := "a " + strconv.Itoa(status) + " with " + tc.name
 
-			r := runRefresh(t, testutil.FixtureReportToken, []int{status}, errorBody(t, tc.errorText))
+			r := runRefresh(t, testutil.FixtureReportToken, []int{status}, testutil.EnrolAnswer(t, map[string]any{"error": tc.errorText}))
 
 			r.refused(t, why, 1)
 			assertCleanStderr(t, "mitstack-repo-token", r.run.Stderr)
@@ -176,23 +164,5 @@ func TestRepoTokenScript_A4xxNamesTheStatusAndTheSanitisedReasonAndPatchesNothin
 		r.refused(t, "a 424 that is not JSON", 1)
 		assertCleanStderr(t, "mitstack-repo-token", r.run.Stderr)
 		testutil.FailIf(t, !strings.Contains(r.run.Stderr, refreshRefusalPrefix+"424"), "on a 424 that is not JSON the refresh's stderr does not start %q:\n%s", refreshRefusalPrefix+"424", r.run.Stderr)
-	})
-}
-
-func TestRepoTokenScript_ABusyOrUnreachableEndpointPrintsTheStatus(t *testing.T) {
-	t.Parallel()
-	t.Run("503", func(t *testing.T) {
-		t.Parallel()
-		r := runRefresh(t, testutil.FixtureReportToken, []int{http.StatusServiceUnavailable}, "")
-
-		assertExitedNonZero(t, "a 503", r.run)
-		testutil.FailIf(t, !strings.Contains(r.run.Stderr, "HTTP 503"), "the refresh's stderr on a 503 = %q; want it to name HTTP 503", r.run.Stderr)
-	})
-	t.Run("connection failure", func(t *testing.T) {
-		t.Parallel()
-		r := runRefresh(t, testutil.FixtureReportToken, nil, "")
-
-		assertExitedNonZero(t, "a connection failure", r.run)
-		testutil.FailIf(t, !strings.Contains(r.run.Stderr, "mitstack-repo-token: "), "on a connection failure the refresh printed no line of its own:\n%s", r.run.Stderr)
 	})
 }

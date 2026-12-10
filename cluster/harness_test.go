@@ -10,12 +10,9 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
-	"log"
 	"maps"
 	"net"
 	"net/http"
@@ -379,7 +376,7 @@ func newFakeMetadata(t *testing.T, answers map[string]metadataAnswer) *fakeMetad
 		}
 		testutil.Reply(w, cmp.Or(a.status, http.StatusOK), a.body)
 	}))
-	t.Cleanup(md.Server.Close)
+	t.Cleanup(md.Close)
 	return md
 }
 
@@ -421,12 +418,7 @@ func newFakeJournal(t *testing.T, lines []string) fakeJournal {
 
 func (j fakeJournal) args(t *testing.T) []string {
 	t.Helper()
-	raw, err := os.ReadFile(j.argsFile)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	testutil.FatalIf(t, err != nil, "reading the fake journalctl's arguments: %v", err)
-	return strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	return testutil.RecordedLines(t, "the fake journalctl's arguments", j.argsFile)
 }
 
 type fakeCurl struct{ dir, log string }
@@ -503,13 +495,8 @@ type curlAttempt struct {
 
 func (c fakeCurl) attempts(t *testing.T) []curlAttempt {
 	t.Helper()
-	raw, err := os.ReadFile(c.log)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	testutil.FatalIf(t, err != nil, "reading the fake curl's log: %v", err)
 	var out []curlAttempt
-	for _, line := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
+	for _, line := range testutil.RecordedLines(t, "the fake curl's log", c.log) {
 		var a curlAttempt
 		err := json.Unmarshal([]byte(line), &a)
 		testutil.FatalIf(t, err != nil, "the fake curl's log line is not JSON: %v\n%s", err, line)
@@ -732,12 +719,7 @@ func (k fakeK3s) calls(t *testing.T) []string {
 
 func (k fakeK3s) lines(t *testing.T, suffix string) []string {
 	t.Helper()
-	raw, err := os.ReadFile(k.argsFile + suffix)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	testutil.FatalIf(t, err != nil, "reading the fake k3s's record: %v", err)
-	return strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	return testutil.RecordedLines(t, "the fake k3s's record", k.argsFile+suffix)
 }
 
 func (k fakeK3s) argvs(t *testing.T) [][]string {
@@ -1093,11 +1075,7 @@ type fakeK3sFeeds struct {
 func newFakeK3sFeeds(t *testing.T) *fakeK3sFeeds {
 	t.Helper()
 	f := &fakeK3sFeeds{answers: map[string]httpAnswer{k3sChannelsPath: {http.StatusOK, cannedK3sChannels}, k3sReleasesPath: {http.StatusOK, cannedK3sReleases}}, queries: map[string][]string{}}
-	f.Server = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
-	f.Server.Config.ErrorLog = log.New(io.Discard, "", 0)
-	f.Server.StartTLS()
-	t.Cleanup(f.Server.Close)
-	f.caFile = testutil.WriteTemp(t, "ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.Server.Certificate().Raw})))
+	f.Server, f.caFile = testutil.StartQuietTLS(t, http.HandlerFunc(f.serve), nil)
 	return f
 }
 
@@ -1267,7 +1245,7 @@ func renderCC(t *testing.T, in UserDataInputs) (string, testutil.CloudConfig) {
 
 const (
 	// wantClusterBasesTag is the mitstack-eu/cluster-bases release the seed copies its components from.
-	wantClusterBasesTag = "v0.5.0"
+	wantClusterBasesTag = "v0.6.0"
 )
 
 var imageByDigest = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)

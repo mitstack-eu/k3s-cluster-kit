@@ -26,6 +26,45 @@ func nodeAgentDocs(t *testing.T) []map[string]any {
 	return testutil.YamlDocs(t, seedNodeAgentFile, renderGoldenSeed(t)[seedNodeAgentFile])
 }
 
+// nodeAgentPods is the pod spec of each workload the seeded node agent runs, keyed by the workload's kind.
+func nodeAgentPods(t *testing.T) map[string]map[string]any {
+	t.Helper()
+	pods := map[string]map[string]any{}
+	for _, doc := range nodeAgentDocs(t) {
+		path := []string{"spec", "template", "spec"}
+		if doc["kind"] == "CronJob" {
+			path = []string{"spec", "jobTemplate", "spec", "template", "spec"}
+		}
+		if spec, ok := testutil.Dig(doc, path...).(map[string]any); ok {
+			pods[doc["kind"].(string)] = spec
+		}
+	}
+	return pods
+}
+
+// nodeAgentContainers is every container of the seeded node agent's pods, keyed by name.
+func nodeAgentContainers(t *testing.T) map[string]map[string]any {
+	t.Helper()
+	containers := map[string]map[string]any{}
+	for _, pod := range nodeAgentPods(t) {
+		for _, c := range pod["containers"].([]any) {
+			containers[c.(map[string]any)["name"].(string)] = c.(map[string]any)
+		}
+	}
+	return containers
+}
+
+// containerEnv is the value a container's env gives name, and whether it gives one.
+func containerEnv(container map[string]any, name string) (any, bool) {
+	env, _ := container["env"].([]any)
+	for _, e := range env {
+		if e.(map[string]any)["name"] == name {
+			return e.(map[string]any)["value"], true
+		}
+	}
+	return nil, false
+}
+
 func decodeDoc(t *testing.T, doc map[string]any, into any) {
 	t.Helper()
 	raw, err := json.Marshal(doc)
@@ -145,15 +184,8 @@ func TestNodeAgentSeed_GrantsTheReadsTheReportMakesAndOnlyTheRefreshsNamedPatch(
 
 func TestNodeAgentSeed_RunsThePinnedImageWithAnAPITokenOnlyInTheReportContainer(t *testing.T) {
 	testutil.FailIf(t, !regexp.MustCompile(`^ghcr\.io/mitstack-eu/mitstack-node-agent@sha256:[0-9a-f]{64}$`).MatchString(nodeAgentImage), "the node agent image is %q, want the package named by a digest", nodeAgentImage)
-	var agent, refresh map[string]any
-	for _, doc := range nodeAgentDocs(t) {
-		switch doc["kind"] {
-		case "Deployment":
-			agent = testutil.Dig(doc, "spec", "template", "spec").(map[string]any)
-		case "CronJob":
-			refresh = testutil.Dig(doc, "spec", "jobTemplate", "spec", "template", "spec").(map[string]any)
-		}
-	}
+	pods := nodeAgentPods(t)
+	agent, refresh := pods["Deployment"], pods["CronJob"]
 	testutil.FatalIf(t, agent == nil || refresh == nil, "the seed holds no node-agent Deployment or refresh CronJob")
 
 	testutil.FailIf(t, agent["serviceAccountName"] != "mitstack-node-report" || agent["automountServiceAccountToken"] != false || agent["hostPID"] != true,
@@ -180,23 +212,10 @@ func TestNodeAgentSeed_RunsThePinnedImageWithAnAPITokenOnlyInTheReportContainer(
 func TestNodeAgentSeed_EveryKubectlContainerNamesTheImagesInClusterKubeconfig(t *testing.T) {
 	const kubeconfigPath = "/opt/mitstack/in-cluster.kubeconfig"
 	const tokenDir = "/var/run/secrets/kubernetes.io/serviceaccount"
-	kubeconfigEnv := map[string]string{}
-	for _, doc := range nodeAgentDocs(t) {
-		spec, _ := testutil.Dig(doc, "spec", "template", "spec").(map[string]any)
-		if doc["kind"] == "CronJob" {
-			spec, _ = testutil.Dig(doc, "spec", "jobTemplate", "spec", "template", "spec").(map[string]any)
-		}
-		if spec == nil {
-			continue
-		}
-		for _, c := range spec["containers"].([]any) {
-			container := c.(map[string]any)
-			env, _ := container["env"].([]any)
-			for _, e := range env {
-				if e.(map[string]any)["name"] == "KUBECONFIG" {
-					kubeconfigEnv[container["name"].(string)] = e.(map[string]any)["value"].(string)
-				}
-			}
+	kubeconfigEnv := map[string]any{}
+	for name, c := range nodeAgentContainers(t) {
+		if value, sets := containerEnv(c, "KUBECONFIG"); sets {
+			kubeconfigEnv[name] = value
 		}
 	}
 	for _, name := range []string{"report", "refresh"} {
@@ -220,12 +239,9 @@ func TestNodeAgentSeed_EveryKubectlContainerNamesTheImagesInClusterKubeconfig(t 
 
 func TestNodeAgentSeed_TheProbeJobAsksForTheUserDataAt0_2And10SecondsAndDiscardsIt(t *testing.T) {
 	var command []string
-	for _, doc := range nodeAgentDocs(t) {
-		if doc["kind"] == "Job" {
-			for _, part := range testutil.Dig(doc, "spec", "template", "spec", "containers").([]any)[0].(map[string]any)["command"].([]any) {
-				command = append(command, part.(string))
-			}
-		}
+	parts, _ := nodeAgentContainers(t)["probe"]["command"].([]any)
+	for _, part := range parts {
+		command = append(command, part.(string))
 	}
 	testutil.FatalIf(t, len(command) == 0, "the seed holds no metadata probe Job with a command")
 
@@ -294,27 +310,72 @@ func hasPair(argv []string, value string, flags ...string) bool {
 }
 
 func TestNodeAgentSeed_TheReportContainerCarriesBlockKitsProofScriptAndTheImageTheBashItRunsIn(t *testing.T) {
-	var report map[string]any
-	for _, doc := range nodeAgentDocs(t) {
-		if doc["kind"] != "Deployment" {
-			continue
-		}
-		for _, c := range testutil.Dig(doc, "spec", "template", "spec", "containers").([]any) {
-			if c.(map[string]any)["name"] == "report" {
-				report = c.(map[string]any)
-			}
-		}
-	}
+	report := nodeAgentContainers(t)["report"]
 	testutil.FatalIf(t, report == nil, "the seed's node-agent Deployment has no report container")
-	var script any
-	for _, e := range report["env"].([]any) {
-		if e.(map[string]any)["name"] == "REPORT_PROOF_SCRIPT" {
-			script = e.(map[string]any)["value"]
-		}
-	}
+	script, _ := containerEnv(report, "REPORT_PROOF_SCRIPT")
 	testutil.FailIf(t, script != reportproof.TokenRequestScript, "the report container's REPORT_PROOF_SCRIPT is %q, want block-kit's reportproof.TokenRequestScript", script)
 
 	dockerfile := testutil.TestRepoFile(t, "scripts/nodeagent/Dockerfile")
 	apk := regexp.MustCompile(`(?m)^RUN apk add --no-cache (.*)$`).FindStringSubmatch(dockerfile)
 	testutil.FailIf(t, apk == nil || !slices.Contains(strings.Fields(apk[1]), "bash"), "the node-agent image installs %q, want bash among them, which block-kit's proof script runs in", apk)
+}
+
+// The settings scan reads the manifest as the repository holds it, before any value is spliced in.
+func TestNodeAgentSeed_TheManifestParsesAsYAMLBeforeItsValuesAreSplicedIn(t *testing.T) {
+	const source = "scripts/nodeagent/node-agent.yaml"
+
+	docs := testutil.YamlDocs(t, source, testutil.TestRepoFile(t, source))
+
+	testutil.FailIf(t, len(docs) != len(nodeAgentDocs(t)), "%s parses into %d documents, want the %d the seed carries", source, len(docs), len(nodeAgentDocs(t)))
+}
+
+func TestNodeAgentSeed_TheImageRunsAsANonRootUserAndOnlyThePrivilegedHostContainerAsksForRoot(t *testing.T) {
+	users := regexp.MustCompile(`(?m)^USER (\S+)$`).FindAllStringSubmatch(testutil.TestRepoFile(t, "scripts/nodeagent/Dockerfile"), -1)
+
+	containers := nodeAgentContainers(t)
+
+	testutil.FatalIf(t, len(users) == 0, "the node-agent image names no USER, so every container that sets none runs as root")
+	last := users[len(users)-1][1]
+	testutil.FailIf(t, !regexp.MustCompile(`^[1-9][0-9]*$`).MatchString(last), "the node-agent image runs as USER %q, want a numeric non-root id, which runAsNonRoot can verify", last)
+	testutil.AssertPaths(t, "the host container", containers["host"], map[string]any{
+		"securityContext.privileged":             true,
+		"securityContext.runAsUser":              0,
+		"securityContext.readOnlyRootFilesystem": true,
+	})
+	for name, c := range containers {
+		if name == "host" || c["image"] != nodeAgentImage {
+			continue
+		}
+		testutil.FailIf(t, testutil.Dig(c, "securityContext", "runAsNonRoot") != true, "the %s container sets runAsNonRoot %#v, want true", name, testutil.Dig(c, "securityContext", "runAsNonRoot"))
+	}
+}
+
+func TestNodeAgentSeed_ArgoCDRecreatesTheMetadataProbeJobSinceItsPodTemplateCannotChangeInPlace(t *testing.T) {
+	var job map[string]any
+	for _, doc := range nodeAgentDocs(t) {
+		if doc["kind"] == "Job" {
+			job = doc
+		}
+	}
+	testutil.FatalIf(t, job == nil, "the seed holds no metadata probe Job")
+	got := testutil.Dig(job, "metadata", "annotations", "argocd.argoproj.io/sync-options")
+	testutil.FailIf(t, got != "Force=true,Replace=true", "the metadata probe Job's sync options are %#v, want Force=true,Replace=true, or a changed pod template stalls the sync", got)
+}
+
+func TestNodeAgentSeed_TheMetadataProbeRunsNonRootUnderTheRuntimesSeccompProfileWithAReadOnlyRootFilesystem(t *testing.T) {
+	pod, probe := nodeAgentPods(t)["Job"], nodeAgentContainers(t)["probe"]
+	testutil.FatalIf(t, pod == nil || probe == nil, "the seed holds no metadata probe Job with a probe container")
+
+	testutil.AssertPaths(t, "the metadata probe's pod", pod, map[string]any{
+		"securityContext.runAsNonRoot":        true,
+		"securityContext.seccompProfile.type": "RuntimeDefault",
+	})
+	testutil.AssertPaths(t, "the metadata probe's container", probe, map[string]any{
+		"securityContext.allowPrivilegeEscalation": false,
+		"securityContext.readOnlyRootFilesystem":   true,
+	})
+	drop, _ := testutil.Dig(probe, "securityContext", "capabilities", "drop").([]any)
+	testutil.FailIf(t, !slices.Equal(drop, []any{"ALL"}), "the metadata probe drops capabilities %#v, want [ALL]", drop)
+	user, _ := testutil.Dig(pod, "securityContext", "runAsUser").(int)
+	testutil.FailIf(t, user <= 0, "the metadata probe's pod sets runAsUser %#v, want a non-root id, since the kubelet cannot verify the curl image's named user under runAsNonRoot", testutil.Dig(pod, "securityContext", "runAsUser"))
 }
