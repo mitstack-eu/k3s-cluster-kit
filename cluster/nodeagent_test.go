@@ -318,3 +318,78 @@ func TestNodeAgentSeed_TheReportContainerCarriesBlockKitsProofScriptAndTheImageT
 	apk := regexp.MustCompile(`(?m)^RUN apk add --no-cache (.*)$`).FindStringSubmatch(dockerfile)
 	testutil.FailIf(t, apk == nil || !slices.Contains(strings.Fields(apk[1]), "bash"), "the node-agent image installs %q, want bash among them, which block-kit's proof script runs in", apk)
 }
+
+// The settings scan reads the manifest as the repository holds it, before any value is spliced in.
+func TestNodeAgentSeed_TheManifestParsesAsYAMLBeforeItsValuesAreSplicedIn(t *testing.T) {
+	const source = "scripts/nodeagent/node-agent.yaml"
+
+	docs := testutil.YamlDocs(t, source, testutil.TestRepoFile(t, source))
+
+	testutil.FailIf(t, len(docs) != len(nodeAgentDocs(t)), "%s parses into %d documents, want the %d the seed carries", source, len(docs), len(nodeAgentDocs(t)))
+}
+
+// nodeAgentContainers is every container of the seeded node agent's pods, keyed by name.
+func nodeAgentContainers(t *testing.T) map[string]map[string]any {
+	t.Helper()
+	containers := map[string]map[string]any{}
+	for _, doc := range nodeAgentDocs(t) {
+		spec, _ := testutil.Dig(doc, "spec", "template", "spec").(map[string]any)
+		if doc["kind"] == "CronJob" {
+			spec, _ = testutil.Dig(doc, "spec", "jobTemplate", "spec", "template", "spec").(map[string]any)
+		}
+		if spec == nil {
+			continue
+		}
+		for _, c := range spec["containers"].([]any) {
+			container := c.(map[string]any)
+			containers[container["name"].(string)] = container
+		}
+	}
+	return containers
+}
+
+func TestNodeAgentSeed_TheImageRunsAsANonRootUserAndOnlyThePrivilegedHostContainerAsksForRoot(t *testing.T) {
+	users := regexp.MustCompile(`(?m)^USER (\S+)$`).FindAllStringSubmatch(testutil.TestRepoFile(t, "scripts/nodeagent/Dockerfile"), -1)
+
+	containers := nodeAgentContainers(t)
+
+	testutil.FatalIf(t, len(users) == 0, "the node-agent image names no USER, so every container that sets none runs as root")
+	last := users[len(users)-1][1]
+	testutil.FailIf(t, !regexp.MustCompile(`^[1-9][0-9]*$`).MatchString(last), "the node-agent image runs as USER %q, want a numeric non-root id, which runAsNonRoot can verify", last)
+	testutil.AssertPaths(t, "the host container", containers["host"], map[string]any{
+		"securityContext.privileged":             true,
+		"securityContext.runAsUser":              0,
+		"securityContext.readOnlyRootFilesystem": true,
+	})
+	for name, c := range containers {
+		if name == "host" || c["image"] != nodeAgentImage {
+			continue
+		}
+		testutil.FailIf(t, testutil.Dig(c, "securityContext", "runAsNonRoot") != true, "the %s container sets runAsNonRoot %#v, want true", name, testutil.Dig(c, "securityContext", "runAsNonRoot"))
+	}
+}
+
+func TestNodeAgentSeed_TheMetadataProbeRunsNonRootUnderTheRuntimesSeccompProfileWithAReadOnlyRootFilesystem(t *testing.T) {
+	var pod map[string]any
+	for _, doc := range nodeAgentDocs(t) {
+		if doc["kind"] == "Job" {
+			pod, _ = testutil.Dig(doc, "spec", "template", "spec").(map[string]any)
+		}
+	}
+	testutil.FatalIf(t, pod == nil, "the seed holds no metadata probe Job")
+
+	probe := pod["containers"].([]any)[0].(map[string]any)
+
+	testutil.AssertPaths(t, "the metadata probe's pod", pod, map[string]any{
+		"securityContext.runAsNonRoot":        true,
+		"securityContext.seccompProfile.type": "RuntimeDefault",
+	})
+	testutil.AssertPaths(t, "the metadata probe's container", probe, map[string]any{
+		"securityContext.allowPrivilegeEscalation": false,
+		"securityContext.readOnlyRootFilesystem":   true,
+	})
+	drop, _ := testutil.Dig(probe, "securityContext", "capabilities", "drop").([]any)
+	testutil.FailIf(t, !slices.Equal(drop, []any{"ALL"}), "the metadata probe drops capabilities %#v, want [ALL]", drop)
+	user, _ := testutil.Dig(pod, "securityContext", "runAsUser").(int)
+	testutil.FailIf(t, user <= 0, "the metadata probe's pod sets runAsUser %#v, want a non-root id, since the kubelet cannot verify the curl image's named user under runAsNonRoot", testutil.Dig(pod, "securityContext", "runAsUser"))
+}

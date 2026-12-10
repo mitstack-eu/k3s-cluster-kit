@@ -25,7 +25,7 @@ const literalEscapes = `refused \033[31mRED\033[0m then \nfake-line\c cut-tail`
 
 const realControls = "refused\x1b[31m RED\r\nfake-line\tmore\x07 tail-end"
 
-const unicodeControls = "refusé über\u009b31m\u0085next line para‮evil tail-end"
+const unicodeControls = "refusé über\u009b31m\u0085next\u2028line\u2029para\u202eevil tail-end"
 
 var longReason = "GitHub said: " + strings.Repeat("abcdefghij", 200)[:2000-len("GitHub said: ")]
 

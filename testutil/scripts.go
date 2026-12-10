@@ -134,9 +134,9 @@ func NewFakeEnrolment(t *testing.T, token string, statuses ...int) *FakeEnrolmen
 	FatalIf(t, len(statuses) == 0, "newFakeEnrolment needs at least one status to answer with")
 	f := &FakeEnrolment{token: token, statuses: statuses, okBody: EnrolResponseBody}
 	f.Server = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
-	f.Server.Config.ErrorLog = log.New(io.Discard, "", 0)
-	f.Server.StartTLS()
-	t.Cleanup(f.Server.Close)
+	f.Config.ErrorLog = log.New(io.Discard, "", 0)
+	f.StartTLS()
+	t.Cleanup(f.Close)
 	f.CAFile = WriteTemp(t, "ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.Server.Certificate().Raw})))
 	pre := exec.Command("curl", "-fsS", "--max-time", "10", f.Server.URL+"/preflight")
 	pre.Env = []string{"PATH=" + os.Getenv("PATH"), "CURL_CA_BUNDLE=" + f.CAFile, "SSL_CERT_FILE=" + f.CAFile}

@@ -17,7 +17,7 @@ import (
 const (
 	admissionPoliciesDir    = "admission/policies"
 	admissionTestsDir       = "admission/tests"
-	admissionProbeFile      = "admission/probes/pod-security-restricted.yaml"
+	admissionProbeFile      = "admission/testdata/pod-security-restricted.yaml"
 	admissionProbeNamespace = "mitstack-admission-probe"
 	admissionGeneratorName  = "mitstack-generate-default-deny"
 	admissionSyncOptions    = "SkipDryRunOnMissingResource=true"

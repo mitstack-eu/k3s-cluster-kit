@@ -1620,7 +1620,7 @@ func TestReportScript_Patching(t *testing.T) {
 				if c.verb == "logs" && c.names("kured", "ds", "daemonset", "daemonsets") && c.flags["--namespace"] == "kube-system" {
 					_, p := c.flags["--previous"]
 					_, short := c.flags["-p"]
-					previous, current = previous || p || short || c.flags["--previous"] == "true", current || !(p || short)
+					previous, current = previous || p || short || c.flags["--previous"] == "true", current || (!p && !short)
 				}
 			}
 			testutil.FailIf(t, !current || !previous, "k3s kubectl read kured's current log %v and its previous log %v, want both from ds/kured in kube-system", current, previous)
@@ -1958,7 +1958,6 @@ func assertBoundedSeconds(t *testing.T, argv []string, limit float64, names ...s
 }
 
 func TestReportScript_ArgoCDExposure(t *testing.T) {
-	const unreadable = "Error from server (NotFound): services \"argocd-server\" not found\n"
 	const servicesWant = `[{"name":"argocd-applicationset-controller","type":"ClusterIP"},{"name":"argocd-redis","type":"ClusterIP"},` +
 		`{"name":"argocd-repo-server","type":"ClusterIP"},{"name":"argocd-server","type":"ClusterIP"},{"name":"argocd-server-public","type":"NodePort"}]`
 	const ingressesWant = `[{"name":"argocd-server-ingress"}]`
