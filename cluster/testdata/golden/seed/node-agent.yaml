@@ -375,6 +375,9 @@ metadata:
   namespace: mitstack-metadata-probe
   annotations:
     argocd.argoproj.io/sync-wave: "1"
+    # A Job's pod template cannot change in place, so Argo CD deletes and
+    # recreates the Job whenever it syncs it.
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
 spec:
   backoffLimit: 0
   template:

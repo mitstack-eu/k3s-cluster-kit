@@ -350,6 +350,18 @@ func TestNodeAgentSeed_TheImageRunsAsANonRootUserAndOnlyThePrivilegedHostContain
 	}
 }
 
+func TestNodeAgentSeed_ArgoCDRecreatesTheMetadataProbeJobSinceItsPodTemplateCannotChangeInPlace(t *testing.T) {
+	var job map[string]any
+	for _, doc := range nodeAgentDocs(t) {
+		if doc["kind"] == "Job" {
+			job = doc
+		}
+	}
+	testutil.FatalIf(t, job == nil, "the seed holds no metadata probe Job")
+	got := testutil.Dig(job, "metadata", "annotations", "argocd.argoproj.io/sync-options")
+	testutil.FailIf(t, got != "Force=true,Replace=true", "the metadata probe Job's sync options are %#v, want Force=true,Replace=true, or a changed pod template stalls the sync", got)
+}
+
 func TestNodeAgentSeed_TheMetadataProbeRunsNonRootUnderTheRuntimesSeccompProfileWithAReadOnlyRootFilesystem(t *testing.T) {
 	pod, probe := nodeAgentPods(t)["Job"], nodeAgentContainers(t)["probe"]
 	testutil.FatalIf(t, pod == nil || probe == nil, "the seed holds no metadata probe Job with a probe container")

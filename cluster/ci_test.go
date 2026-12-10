@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,6 +29,8 @@ const (
 	goTemplateJob  = "go"
 	securityJob    = "security"
 	tagPushCommand = `git push origin "refs/tags/$TAG"`
+	// securityVerdict is the security job's one line, which prints every result when one is not success.
+	securityVerdict = `jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" > /dev/null || { jq . <<<"$NEEDS"; exit 1; }`
 )
 
 func ciJob(t *testing.T, name string) map[string]any {
@@ -72,24 +75,55 @@ func TestCI_GoJobBuildsTestsAndScansThroughBlockKitsGoTemplateAtItsReleaseCommit
 	}
 }
 
-func TestCI_SecurityJobFailsUnlessTheGoTemplateSucceeded(t *testing.T) {
+func TestCI_SecurityJobFailsUnlessEveryJobAPullRequestRunsSucceeded(t *testing.T) {
 	job := ciJob(t, securityJob)
 	steps := ciSteps(t, securityJob)
 
-	needs, _ := job["needs"].([]any)
+	var needs []string
+	raw, _ := job["needs"].([]any)
+	for _, n := range raw {
+		needs = append(needs, fmt.Sprint(n))
+	}
+	var want []string
+	for name := range testutil.CIJobs(t, workflowPath) {
+		if name != securityJob && name != "release" {
+			want = append(want, name)
+		}
+	}
 	permissions, _ := job["permissions"].(map[string]any)
 	_, continues := job["continue-on-error"]
 
 	testutil.FailIf(t, job["name"] != securityJob, "the security job is named %#v, want security, the check main requires", job["name"])
-	testutil.FailIf(t, !slices.Equal(needs, []any{goTemplateJob}), "the security job needs %#v, want [go]", job["needs"])
-	testutil.FailIf(t, job["if"] != "always()", "the security job runs if %#v, want always(), so a failed template still reports", job["if"])
+	testutil.FailIf(t, !slices.Equal(slices.Sorted(slices.Values(needs)), slices.Sorted(slices.Values(want))), "the security job needs %v, want every job but itself and release, %v, since main requires security alone", needs, slices.Sorted(slices.Values(want)))
+	testutil.FailIf(t, job["if"] != "always()", "the security job runs if %#v, want always(), so a failed job still reports", job["if"])
 	testutil.FailIf(t, permissions == nil || len(permissions) != 0, "the security job's permissions = %#v, want {}", job["permissions"])
-	testutil.FailIf(t, continues, "the security job sets continue-on-error, so a failed template leaves the required check green")
-	testutil.FatalIf(t, len(steps) != 1, "the security job has %d steps, want the one that judges the template's result", len(steps))
+	testutil.FailIf(t, continues, "the security job sets continue-on-error, so a failed job leaves the required check green")
+	testutil.FatalIf(t, len(steps) != 1, "the security job has %d steps, want the one that judges every result", len(steps))
 	testutil.AssertPaths(t, "the security job's step", steps[0], map[string]any{
-		"env.RESULT": "${{ needs.go.result }}",
-		"run":        `test "$RESULT" = success`,
+		"env.NEEDS": "${{ toJSON(needs) }}",
+		"run":       securityVerdict,
 	})
+}
+
+func TestCI_SecurityVerdictPassesOnlyWhenEveryNeededJobSucceeded(t *testing.T) {
+	cases := map[string]struct {
+		needs string
+		pass  bool
+	}{
+		"all succeeded":   {`{"go":{"result":"success"},"localpv-lvm":{"result":"success"}}`, true},
+		"one failed":      {`{"go":{"result":"success"},"localpv-lvm":{"result":"failure"}}`, false},
+		"one skipped":     {`{"go":{"result":"skipped"},"localpv-lvm":{"result":"success"}}`, false},
+		"one cancelled":   {`{"go":{"result":"cancelled"},"localpv-lvm":{"result":"success"}}`, false},
+		"not JSON at all": {`not json`, false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			cmd := exec.Command("bash", "-e", "-c", securityVerdict)
+			cmd.Env = append(os.Environ(), "NEEDS="+c.needs)
+			out, err := cmd.CombinedOutput()
+			testutil.FailIf(t, (err == nil) != c.pass, "the verdict on %s exited %v, want pass=%v:\n%s", c.needs, err, c.pass, out)
+		})
+	}
 }
 
 func TestCI_PollingCheckJobFailsAPullRequestThatAddsAFixedSleepOrAPollingIntervalAgainstItsBaseCommit(t *testing.T) {
