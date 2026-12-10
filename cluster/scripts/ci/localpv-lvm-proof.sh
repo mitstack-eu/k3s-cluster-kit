@@ -76,7 +76,7 @@ write_and_read() {
   echo "localpv-lvm-proof: PASS: pod ${pod} wrote '${want}' to /data and read it back"
 }
 
-# Sourced, the script only defines its checks, so a test can run each alone.
+# Sourced, the script stops here, having only defined its checks.
 (return 0 2>/dev/null) && return 0
 
 [ "$(id -u)" -eq 0 ] || fail "run as root, since it installs k3s and creates a volume group"

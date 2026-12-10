@@ -3,10 +3,11 @@
 # Every event builds, tests with the race detector and scans the repository
 # through block-kit's Go template, runs the Kyverno policy tests and the three
 # k3s proofs, each of which boots a real k3s node: localpv-lvm binds a claim on
-# a dedicated seed's storage and writes and reads it from a pod, openbao-boot initialises OpenBao and writes the
-# GitHub App's key from the recorded user data, and node-agent-reads reads the
-# cluster with the node agent's service account. A pull request also fails
-# when it adds a fixed sleep or a polling interval.
+# a dedicated seed's storage and writes and reads it from a pod, openbao-boot
+# initialises OpenBao and writes the GitHub App's key from the recorded user
+# data, and node-agent-reads reads the cluster with the node agent's service
+# account. A pull request also fails when it adds a fixed sleep or a polling
+# interval.
 #
 # Once all of them pass on a push to main, the release job tags the commit
 # with the version .github/version names, unless that tag exists already. A
@@ -64,7 +65,7 @@ jobs:
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.5'
+          go-version-file: go.mod
 
       # The ci module's go.mod names the check's block-kit release, because the kit's own requirement sets the tools image its recorded user data names.
       - name: Fail a pull request that adds a fixed sleep or a polling interval

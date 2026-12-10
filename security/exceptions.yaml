@@ -21,18 +21,18 @@ exceptions:
     expires: 2027-12-09
   - rule: trivy:KSV-0014
     object: cluster/clusterbases/localpv-lvm/lvm-localpv.yaml
-    reason: Chart 1.10.1, the newest release, sets no container securityContext on the CSI sidecars or the plugin and offers no value that sets one, so no render of it makes their root filesystems read-only.
-    proof: https://github.com/openebs/lvm-localpv/tree/v1.10.1/deploy/helm/charts/templates
+    reason: Upstream has no fix. Chart 1.10.1, the newest release, and its develop branch pass a value only into the pod's securityContext, and readOnlyRootFilesystem is a container field, so no value makes the sidecars' or the plugin's root filesystems read-only.
+    proof: https://github.com/openebs/lvm-localpv/blob/v1.10.1/deploy/helm/charts/templates/lvm-controller.yaml#L171-L173
     expires: 2027-12-09
   - rule: trivy:KSV-0041
     object: cluster/clusterbases/localpv-lvm/lvm-localpv.yaml
-    reason: The chart's snapshotter role reads secrets, which a VolumeSnapshotClass may name for its driver, and chart 1.10.1, the newest release, grants it in its template with no value to drop it.
-    proof: https://github.com/openebs/lvm-localpv/blob/v1.10.1/deploy/helm/charts/templates/rbac.yaml
+    reason: The CSI snapshotter fetches the secret a VolumeSnapshotClass names in its snapshotter-secret parameters before it creates or deletes a snapshot, so its role reads secrets.
+    proof: https://kubernetes-csi.github.io/docs/secrets-and-credentials-volume-snapshot-class.html
     expires: 2027-12-09
   - rule: trivy:KSV-0056
     object: cluster/clusterbases/localpv-lvm/lvm-localpv.yaml
-    reason: The chart's provisioner role manages services, and chart 1.10.1, the newest release, grants it in its template with no value to drop it.
-    proof: https://github.com/openebs/lvm-localpv/blob/v1.10.1/deploy/helm/charts/templates/rbac.yaml
+    reason: Upstream has no fix. Chart 1.10.1, the newest release, and its develop branch grant the provisioner role write on services in the template, with no value to drop it.
+    proof: https://github.com/openebs/lvm-localpv/blob/v1.10.1/deploy/helm/charts/templates/rbac.yaml#L20-L22
     expires: 2027-12-09
   - rule: trivy:KSV-0041
     object: cluster/clusterbases/cloudnative-pg/cloudnative-pg.yaml
