@@ -170,13 +170,13 @@ reason not yet established.
 
 | Job | What it proves |
 |---|---|
-| `go` | Block-kit, the shared kit every block builds on, runs its Go template, `ci-go.yml` at release v0.93.0, called by that release's commit. The template builds, vets and lints the module under the kit's lint settings, runs `go test -race` and govulncheck, and scans the repository with gitleaks, osv-scanner, Trivy's settings scan, Semgrep and zizmor. A finding passes only as a dated entry in `security/exceptions.yaml` whose proof links the vendor's documentation |
-| `security` | Every job of the Go template passed. It is the check `main` requires |
+| `go` | Block-kit, the shared kit every block builds on, runs its Go template, `ci-go.yml` at release v0.93.0, called by that release's commit. The template builds, vets and lints the module under the kit's lint settings, runs `go test -race` and govulncheck, and scans the repository with gitleaks, osv-scanner, Trivy's settings scan, Semgrep and zizmor. A finding passes only as a dated entry in `security/exceptions.yaml` whose proof links a public source showing why the finding stands, such as the kernel's manual, the Kubernetes CSI guide or the upstream line that has no fix |
+| `security` | Every other job but `release` passed. It is the one check `main` requires, so a pull request merges only when all of them pass |
 | `polling-check` | On a pull request, `checkpolls`, the check block-kit ships for added sleeps and polling intervals, judges every line the change adds against its base commit and fails a `time.Sleep`, a ticker or a shell `sleep`, naming each file and line. It runs as a tool of the `ci` module, a Go module of its own under `ci/`. Its `ci/go.mod` alone names the check's block-kit release, because the kit's own `go.mod` sets the tools image its recorded user data names. A human reviewer judges the waits `checkpolls -help` says the check cannot see, such as a timer reset inside a loop or a `time.After` in a select |
 | `kyverno-test` | Each admission policy gives its accepted and refused fixtures the expected result |
 | `localpv-lvm` | On a real k3s node, a dedicated seed's LocalPV-LVM binds a claim whose pod writes to the volume and reads it back, and its node and controller pods run with no restart |
 | `openbao-boot` | The recorded user data of a cluster that hosts the platform initialises OpenBao and writes the GitHub App's key into it |
-| `node-agent-reads` | The node agent's report container reads the cluster through its service account, and its proof script gets a token the API server signed |
+| `node-agent-reads` | The node agent's report container reads the cluster through its service account, the host container archives the host's evidence under its read-only root filesystem, and the report's proof script gets a token the API server signed |
 | `release` | On a push to `main`, once `security`, `kyverno-test`, `localpv-lvm`, `openbao-boot` and `node-agent-reads` pass, tags the commit with the version `.github/version` names |
 
 ### How the admission policies are tested

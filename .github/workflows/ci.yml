@@ -42,18 +42,18 @@ jobs:
       runs-on: '["ubuntu-24.04"]'
       credential-runs-on: '["ubuntu-24.04"]'
 
-  # One check for every job the template runs, which main requires.
+  # The one check main requires, so it waits on every job a pull request runs.
   security:
     name: security
-    needs: [go]
+    needs: [go, polling-check, kyverno-test, localpv-lvm, openbao-boot, node-agent-reads]
     if: always()
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
-      - name: Fail unless every job of the Go template succeeded
+      - name: Fail unless every job succeeded
         env:
-          RESULT: ${{ needs.go.result }}
-        run: test "$RESULT" = success
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" > /dev/null || { jq . <<<"$NEEDS"; exit 1; }
 
   polling-check:
     runs-on: ubuntu-24.04

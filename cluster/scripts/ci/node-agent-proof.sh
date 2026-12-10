@@ -105,11 +105,21 @@ echo "node-agent-proof: PASS: the report container listed the pods in argocd"
 echo "::endgroup::"
 
 # The host container runs as root with a read-only root filesystem, so its one
-# writable place is the evidence volume the report container reads.
+# writable place is the evidence volume the report container reads. This host
+# is not enrolled, so the run reads a stand-in enrolment from a directory of
+# its own, keeps its state and archive apart from the container's own loop,
+# and starts no detached scan, which is host work and not the container's.
 echo "::group::the host container's archive of the host's evidence"
-got=$(kubectl -n mitstack-node exec deployment/mitstack-node-agent -c host -- mitstack-host 2>&1) ||
+host_fixture=$(mktemp -d)
+printf '{}\n' > "$host_fixture/enrolment.json"
+mkdir "$host_fixture/state"
+got=$(kubectl -n mitstack-node exec deployment/mitstack-node-agent -c host -- mkdir -p /run/mitstack-host/proof 2>&1) ||
+  fail "the host container could not make a directory in its evidence volume: ${got}"
+got=$(kubectl -n mitstack-node exec deployment/mitstack-node-agent -c host -- \
+  env MITSTACK_ENROLMENT_DIR="$host_fixture" MITSTACK_STATE_DIR="$host_fixture/state" \
+  MITSTACK_SYSTEMD_RUN=true MITSTACK_HOST_DIR=/run/mitstack-host/proof mitstack-host 2>&1) ||
   fail "the host container's mitstack-host failed: ${got}"
-got=$(kubectl -n mitstack-node exec deployment/mitstack-node-agent -c report -- tar -tf /run/mitstack-host/host.tar 2>&1) ||
+got=$(kubectl -n mitstack-node exec deployment/mitstack-node-agent -c report -- tar -tf /run/mitstack-host/proof/host.tar 2>&1) ||
   fail "the report container could not list the host container's archive: ${got}"
 [ -n "$got" ] || fail "the host container's archive holds no file"
 echo "node-agent-proof: PASS: the host container archived $(printf '%s\n' "$got" | wc -l) files for the report container"
