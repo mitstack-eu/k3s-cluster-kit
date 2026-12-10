@@ -21,13 +21,13 @@ exceptions:
     expires: 2027-12-09
   - rule: trivy:KSV-0014
     object: cluster/clusterbases/localpv-lvm/lvm-localpv.yaml
-    reason: Upstream has no fix. Chart 1.10.1, the newest release, and its develop branch pass a value only into the pod's securityContext, and readOnlyRootFilesystem is a container field, so no value makes the sidecars' or the plugin's root filesystems read-only.
-    proof: https://github.com/openebs/lvm-localpv/blob/v1.10.1/deploy/helm/charts/templates/lvm-controller.yaml#L171-L173
+    reason: Upstream has no fix. Chart 1.10.1, the newest release, and its develop branch fix the node plugin's container securityContext in the template with no readOnlyRootFilesystem, and pass the chart's securityContext values only into each pod's securityContext, where that container field cannot go.
+    proof: https://github.com/openebs/lvm-localpv/blob/v1.10.1/deploy/helm/charts/templates/lvm-node.yaml#L67-L70
     expires: 2027-12-09
   - rule: trivy:KSV-0041
     object: cluster/clusterbases/localpv-lvm/lvm-localpv.yaml
-    reason: The CSI snapshotter fetches the secret a VolumeSnapshotClass names in its snapshotter-secret parameters before it creates or deletes a snapshot, so its role reads secrets.
-    proof: https://kubernetes-csi.github.io/docs/secrets-and-credentials-volume-snapshot-class.html
+    reason: Upstream has no fix. Chart 1.10.1, the newest release, and its develop branch grant the snapshotter role get and list on secrets in the template, with no value to drop it.
+    proof: https://github.com/openebs/lvm-localpv/blob/v1.10.1/deploy/helm/charts/templates/rbac.yaml#L85-L87
     expires: 2027-12-09
   - rule: trivy:KSV-0056
     object: cluster/clusterbases/localpv-lvm/lvm-localpv.yaml

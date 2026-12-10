@@ -177,7 +177,7 @@ reason not yet established.
 | `localpv-lvm` | On a real k3s node, a dedicated seed's LocalPV-LVM binds a claim whose pod writes to the volume and reads it back, and its node and controller pods run with no restart |
 | `openbao-boot` | The recorded user data of a cluster that hosts the platform initialises OpenBao and writes the GitHub App's key into it |
 | `node-agent-reads` | The node agent's report container reads the cluster through its service account, and its proof script gets a token the API server signed |
-| `release` | On a push to `main`, once `security`, `kyverno-test` and the three k3s proofs pass, tags the commit with the version `.github/version` names |
+| `release` | On a push to `main`, once `security`, `kyverno-test`, `localpv-lvm`, `openbao-boot` and `node-agent-reads` pass, tags the commit with the version `.github/version` names |
 
 ### How the admission policies are tested
 
