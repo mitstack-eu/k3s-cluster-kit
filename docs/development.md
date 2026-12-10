@@ -84,9 +84,11 @@ it signed.
 ### How placeholders are filled
 
 Two files hold placeholders in `__NAME__` form, which the Go code fills
-before the file reaches a node. The form is a plain word to the shell and
-YAML parsers, so the security scans read each file as the repository holds
-it:
+before the file reaches a node. YAML reserves `@` and cannot read a value
+that starts with it, so an `@NAME@` placeholder would leave
+`node-agent.yaml` unreadable to Trivy, and Semgrep's shell parser refuses a
+line that starts with it. Both read `__NAME__` as an ordinary word, so the
+security scans read each file as the repository holds it:
 
 | File | Placeholder | What fills it, and with what |
 |---|---|---|
@@ -124,6 +126,7 @@ in `harness_test.go`.
 | `installerscript_test.go` | The rendered installer, beside the rendered copy helper | Block-kit's fake registry from `toolstest`, serving a fake k3s-upgrade image and a fake tools image. Stub `uname`, `install` and `sleep` commands, and a `docker` that fails, so the helper reads over the registry's HTTP API |
 | `patchcheck_test.go` | The rendered patch check | A fake `k3s`, `apt-get` and `uname`, a scratch `/boot`, and a local HTTPS server that plays the k3s channels and GitHub's release listing, with the clock set by `MITSTACK_NOW` |
 | `openbaoscript_test.go` | The image's `mitstack-openbao` | The real python3, gpg and openssl, against a fake OpenBao and a fake GitHub |
+| `localpvlvmproof_test.go` | The pod and write checks of `scripts/ci/localpv-lvm-proof.sh`, loaded with `source` so that none of its steps run | A fake `k3s` that prints the pod list or the line the pod read back, or fails the write |
 
 All the script suites need `curl` on `PATH`. The enrol, repository-token,
 report, patch check and installer suites need `python3` too, and the
@@ -174,14 +177,32 @@ reason not yet established.
 
 | Job | What it proves |
 |---|---|
-| `go` | Calls block-kit's Go template, the shared workflow `ci-go.yml` in mitstack-eu/block-kit, at the full commit SHA of release v0.93.0, since a SHA cannot be moved the way a tag can. The template builds, vets and lints the module under block-kit's lint settings, runs `go test -race` and govulncheck, and scans the repository with gitleaks, osv-scanner, Trivy's settings scan, Semgrep and zizmor. A finding passes only as an entry in `security/exceptions.yaml`, which names the scan's `rule`, the `object` file it flags, the `reason` the finding stands, a `proof` https link to a public source for that reason, such as the kernel's manual, the Kubernetes CSI guide or the upstream line that has no fix, and an `expires` date |
-| `security` | Gathers every other job but `release` into one result, and fails unless each of them succeeded. It is the one check `main` requires, so a pull request merges only when all of them pass. A job that runs but skips its check step, as `polling-check` does on a push, still counts as succeeded |
+| `go` | Builds, vets, lints and tests the module with the race detector, runs govulncheck, and runs the five security scans, all through block-kit's shared Go workflow. The paragraphs after this table say how |
+| `security` | Fails unless every other job but `release` succeeded. It is the one check `main` requires, so a pull request merges only when all of them pass. `release` runs only after a merge, so a pull request never has its result. A job that runs but skips its check step, as `polling-check` does on a push, still counts as succeeded |
 | `polling-check` | On a pull request, `checkpolls`, the check block-kit ships for added sleeps and polling intervals, judges every line the change adds against its base commit and fails a `time.Sleep`, a ticker or a shell `sleep`, naming each file and line. It runs as a tool of the `ci` module, a Go module of its own under `ci/`. Its `ci/go.mod` alone names the check's block-kit release. The repository's own `go.mod` cannot, because the block-kit release it names also picks the tools image the recorded user data downloads, so moving it would change those recordings. A human reviewer judges the waits `checkpolls -help` says the check cannot see, such as a timer reset inside a loop or a `time.After` in a select |
 | `kyverno-test` | Each admission policy gives its accepted and refused fixtures the expected result |
-| `localpv-lvm` | OpenEBS LocalPV-LVM is the storage driver a dedicated server's cluster runs, and it cuts each volume from the node's LVM disk group. On a real k3s node, it binds a claim, the claim's pod writes to the volume and reads it back, and the driver's pods run with no restart. "How CI proves the storage on k3s" gives the steps |
+| `localpv-lvm` | OpenEBS LocalPV-LVM is the storage driver of a cluster on a dedicated server, a rented physical machine rather than a cloud VM. It cuts each volume from a volume group, the pool of disk space Linux's LVM builds from the node's disks. On a real k3s node, it binds a claim, the claim's pod writes to the volume and reads it back, and the driver's pods run with no restart. "How CI proves the storage on k3s" gives the steps |
 | `openbao-boot` | The recorded user data of a cluster that hosts the platform initialises OpenBao and writes the GitHub App's key into it |
 | `node-agent-reads` | The node agent's report container reads the cluster through its service account, the host container archives the host's evidence under its read-only root filesystem, and the report's proof script gets a token the API server signed |
-| `release` | On a push to `main`, once `security`, `kyverno-test`, `localpv-lvm`, `openbao-boot` and `node-agent-reads` pass, tags the commit with the version `.github/version` names |
+| `release` | On a push to `main`, once `security`, `kyverno-test`, `localpv-lvm`, `openbao-boot` and `node-agent-reads` pass, tags the commit with the version `.github/version` names. Naming the proof jobs beside `security` adds no condition, since `security` already waits on each of them |
+
+The `go` job calls `ci-go.yml`, the shared workflow in mitstack-eu/block-kit,
+at the full commit SHA of release v0.93.0, since a SHA cannot be moved the way
+a tag can. That workflow lints under block-kit's lint settings, which bind
+every repository that calls it, so a lint finding is fixed here rather than
+switched off. Its scans are gitleaks, osv-scanner, Trivy's settings scan,
+Semgrep and zizmor.
+
+A scan finding passes only as an entry in `security/exceptions.yaml`. Each
+entry names five things:
+
+- `rule`, the scan's rule;
+- `object`, the file the rule flags;
+- `reason`, why the finding stands;
+- `proof`, an https link to a public source for that reason, such as the
+  kernel's manual, the Kubernetes CSI guide or the upstream line that has no
+  fix;
+- `expires`, the date after which the entry stops passing.
 
 ### How the admission policies are tested
 
@@ -220,9 +241,10 @@ this, in order:
 7. It lists the LocalPV-LVM pods and checks that the node pod and the
    controller pod are each `Running` with no container restarted.
 
-Sourced, the script defines its checks and runs none of its steps, so
-`localpvlvmproof_test.go` runs the pod and the write checks against a fake
-k3s.
+When another script loads it with `.` or `source` instead of running it, the
+script stops after defining its checks and runs none of the steps above.
+`localpvlvmproof_test.go` loads it that way and runs the pod and the write
+checks against a fake `k3s`.
 
 Each check that fails stops the job with a line starting
 `localpv-lvm-proof: FAIL:`, followed by the cluster's pods, claims, events,
@@ -288,13 +310,19 @@ the report container's `kubectl get --request-timeout=10s` reads return the
 node and the pods in `argocd` through its service account.
 
 It then runs `mitstack-host` once in the host container, which runs as root
-with a read-only root filesystem, and lists the archive from the report
-container. The CI runner is not enrolled, so this run reads a stand-in
+with a read-only root filesystem. `mitstack-host` gathers the host's evidence
+into an archive, `host.tar`. The host container also runs it on its own every
+five minutes, so this run writes to `/run/mitstack-host/proof` instead, apart
+from those runs. `/run/mitstack-host` is the `host-evidence` volume, which
+both containers mount, so the report container sees the same file.
+
+The CI runner is not enrolled with the platform, so this run reads a stand-in
 `enrolment.json` from a temporary directory through `MITSTACK_ENROLMENT_DIR`
-and keeps its state there through `MITSTACK_STATE_DIR`. It writes its archive
-to `/run/mitstack-host/proof`, apart from the container's own five-minute
-run, and sets `MITSTACK_SYSTEMD_RUN=true` so it starts no scan on the runner.
-The step passes when the report container's `tar -tf` lists at least one file.
+and keeps its state there through `MITSTACK_STATE_DIR`. On a node,
+`mitstack-host` may start a `mitstack-scan` service through `systemd-run`.
+`MITSTACK_SYSTEMD_RUN=true` puts the do-nothing `true` command in its place,
+so no scan starts on the runner. The step passes when the report container's
+`tar -tf /run/mitstack-host/proof/host.tar` lists at least one file.
 
 Last, it runs the report container's proof script on a sample body, the way
 `report.sh` does. The proof passes when the token's audiences are
