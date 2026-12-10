@@ -2,7 +2,7 @@
 # Defines refusal_reason, which prints ": <error>" when the refused answer in
 # the file $1 is a JSON object with a non-empty string error, and nothing
 # otherwise.
-# Usage: spliced in at @REFUSAL_REASON@ or sourced, then
+# Usage: spliced in at __REFUSAL_REASON__ or sourced, then
 # refusal_reason <answer-file>.
 # It exists so a platform refusal reaches the journal as one printable line.
 refusal_reason() {

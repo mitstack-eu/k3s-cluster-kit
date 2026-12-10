@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Boots k3s with the seeded node agent built from this commit, and proves the
 # report container's kubectl reads the cluster with its service account,
-# through the same flags the report passes, that its proof script gets a token
+# through the same flags the report passes, that the host container archives
+# the host's evidence for it, that its proof script gets a token
 # the API server signed for the platform and the body, and that the refresh's
 # merge patch of a repository Secret passes the refresh's patch-only role.
 # Usage: sudo scripts/ci/node-agent-proof.sh, from the cluster directory, on a
@@ -101,6 +102,17 @@ got=$(kubectl -n mitstack-node exec deployment/mitstack-node-agent -c report -- 
   fail "the report container's kubectl get pods -n argocd failed: ${got}"
 [ "$got" = "pod/argocd-proof" ] || fail "the report container listed ${got} in argocd, want pod/argocd-proof"
 echo "node-agent-proof: PASS: the report container listed the pods in argocd"
+echo "::endgroup::"
+
+# The host container runs as root with a read-only root filesystem, so its one
+# writable place is the evidence volume the report container reads.
+echo "::group::the host container's archive of the host's evidence"
+got=$(kubectl -n mitstack-node exec deployment/mitstack-node-agent -c host -- mitstack-host 2>&1) ||
+  fail "the host container's mitstack-host failed: ${got}"
+got=$(kubectl -n mitstack-node exec deployment/mitstack-node-agent -c report -- tar -tf /run/mitstack-host/host.tar 2>&1) ||
+  fail "the report container could not list the host container's archive: ${got}"
+[ -n "$got" ] || fail "the host container's archive holds no file"
+echo "node-agent-proof: PASS: the host container archived $(printf '%s\n' "$got" | wc -l) files for the report container"
 echo "::endgroup::"
 
 # A TokenReview shows the API server accepts the token it minted for the

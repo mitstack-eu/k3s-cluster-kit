@@ -1,10 +1,12 @@
 # Module CI: the repository's one workflow.
 #
-# Every event runs the Go suites, the Kyverno policy tests and the three k3s
-# proofs, each of which boots a real k3s node: localpv-lvm binds a claim on a
-# dedicated seed's storage, openbao-boot initialises OpenBao and writes the
+# Every event builds, tests with the race detector and scans the repository
+# through block-kit's Go template, runs the Kyverno policy tests and the three
+# k3s proofs, each of which boots a real k3s node: localpv-lvm binds a claim on
+# a dedicated seed's storage, openbao-boot initialises OpenBao and writes the
 # GitHub App's key from the recorded user data, and node-agent-reads reads the
-# cluster with the node agent's service account.
+# cluster with the node agent's service account. A pull request also fails
+# when it adds a fixed sleep or a polling interval.
 #
 # Once all of them pass on a push to main, the release job tags the commit
 # with the version .github/version names, unless that tag exists already. A
@@ -24,13 +26,35 @@ on:
 permissions:
   contents: read
 
-defaults:
-  run:
-    working-directory: cluster
-
 # Every job runs on ubuntu-24.04, the Ubuntu release the k3s block, hcloud-k3s-cluster, creates its Cloud servers from.
 jobs:
-  test:
+  go:
+    uses: mitstack-eu/block-kit/.github/workflows/ci-go.yml@cc4923709dbf20f534e324a2edfa6878a22fcf71 # v0.93.0
+    # GitHub refuses the call unless it grants what each template job asks for, the push and sign jobs this repository never runs included.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    with:
+      images: '[]'
+      race: true
+      runs-on: '["ubuntu-24.04"]'
+      credential-runs-on: '["ubuntu-24.04"]'
+
+  # One check for every job the template runs, which main requires.
+  security:
+    name: security
+    needs: [go]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Fail unless every job of the Go template succeeded
+        env:
+          RESULT: ${{ needs.go.result }}
+        run: test "$RESULT" = success
+
+  polling-check:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,7 +64,7 @@ jobs:
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.26.8'
+          go-version: '1.27.5'
 
       # The ci module's go.mod names the check's block-kit release, because the kit's own requirement sets the tools image its recorded user data names.
       - name: Fail a pull request that adds a fixed sleep or a polling interval
@@ -50,16 +74,11 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: go tool checkpolls -base "$BASE_SHA"
 
-      - name: go vet
-        working-directory: .
-        run: go vet ./...
-
-      - name: go test
-        working-directory: .
-        run: go test -race ./...
-
   kyverno-test:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: cluster
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,6 +100,9 @@ jobs:
 
   localpv-lvm:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: cluster
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,6 +113,9 @@ jobs:
 
   openbao-boot:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: cluster
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,6 +126,9 @@ jobs:
 
   node-agent-reads:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: cluster
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,7 +138,7 @@ jobs:
         run: sudo scripts/ci/node-agent-proof.sh
 
   release:
-    needs: [test, kyverno-test, localpv-lvm, openbao-boot, node-agent-reads]
+    needs: [security, kyverno-test, localpv-lvm, openbao-boot, node-agent-reads]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
@@ -121,10 +149,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 0 # an existing tag is found among the clone's tags
+          persist-credentials: false
 
       - name: Tag the commit with the version .github/version names
-        working-directory: .
+        id: tag
         run: |
           set -euo pipefail
           tag="v$(cat .github/version)"
@@ -137,5 +166,17 @@ jobs:
             exit 0
           fi
           git tag "$tag" "$GITHUB_SHA"
-          git push origin "refs/tags/$tag"
-          echo "released $tag at $GITHUB_SHA"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # git asks gh for a credential at the push, and gh answers with this
+      # step's GH_TOKEN alone, so no token sits in the checkout.
+      - name: Push the tag
+        if: steps.tag.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git --hostname github.com
+          git push origin "refs/tags/$TAG"
+          echo "released $TAG at $GITHUB_SHA"

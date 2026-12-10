@@ -93,7 +93,7 @@ with os.fdopen(fd, "w") as f:
 PY
 }
 
-@REFUSAL_REASON@
+__REFUSAL_REASON__
 
 attempt=1
 delay=1

@@ -79,14 +79,16 @@ it signed.
 
 ### How placeholders are filled
 
-Two files hold placeholders in `@NAME@` form, which the Go code fills
-before the file reaches a node:
+Two files hold placeholders in `__NAME__` form, which the Go code fills
+before the file reaches a node. The form is a plain word to the shell and
+YAML parsers, so the security scans read each file as the repository holds
+it:
 
 | File | Placeholder | What fills it, and with what |
 |---|---|---|
-| `mitstack-enrol.sh` | `@REFUSAL_REASON@` | `scripts.go`, with the shared `refusal_reason` function |
-| `nodeagent/node-agent.yaml` | `@NODE_AGENT_IMAGE@` | `clusterseed.go`, with the image at the digest `scripts/nodeagent/digest` pins |
-| `nodeagent/node-agent.yaml` | `@REPORT_PROOF_SCRIPT@` | `clusterseed.go`, with block-kit's `reportproof.TokenRequestScript` as a quoted string, which the report container runs with `bash -c` |
+| `mitstack-enrol.sh` | `__REFUSAL_REASON__` | `scripts.go`, with the shared `refusal_reason` function |
+| `nodeagent/node-agent.yaml` | `__NODE_AGENT_IMAGE__` | `clusterseed.go`, with the image at the digest `scripts/nodeagent/digest` pins |
+| `nodeagent/node-agent.yaml` | `__REPORT_PROOF_SCRIPT__` | `clusterseed.go`, with block-kit's `reportproof.TokenRequestScript` as a quoted string, which the report container runs with `bash -c` |
 
 `refusal-reason.sh` starts with a shebang only so that it lints on its own,
 and the splice leaves that line out. The image's repository-token script
