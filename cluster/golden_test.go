@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"flag"
 	"os"
 	"path"
 	"path/filepath"
@@ -22,6 +23,18 @@ func goldenUserDataPath(name string) string {
 
 func goldenSeedDir() string { return filepath.Join("testdata", "golden", "seed") }
 
+var recordGolden = flag.Bool("record", false, "write the rendered bytes over the recordings in testdata/golden/ instead of comparing them")
+
+func assertGolden(t *testing.T, what, got, file string) {
+	t.Helper()
+	if *recordGolden {
+		err := os.WriteFile(file, []byte(got), 0o600)
+		testutil.FatalIf(t, err != nil, "recording %s: %v", file, err)
+		return
+	}
+	testutil.AssertSameBytes(t, what, got, testutil.TestRepoFile(t, file))
+}
+
 // renderGoldenSeed leaves out the cluster-bases copies, which their git tree at the release pins instead.
 func renderGoldenSeed(t *testing.T) map[string]string {
 	t.Helper()
@@ -39,7 +52,7 @@ func TestGolden_UserDataIsByteIdenticalToTheRecordedBytes(t *testing.T) {
 	for name, inputs := range goldenUserDataInputs {
 		t.Run(name, func(t *testing.T) {
 			got := renderOK(t, inputs())
-			testutil.AssertSameBytes(t, "the user data", got, testutil.TestRepoFile(t, goldenUserDataPath(name)))
+			assertGolden(t, "the user data", got, goldenUserDataPath(name))
 		})
 	}
 }
@@ -48,10 +61,10 @@ func TestGolden_SeedIsByteIdenticalToTheRecordedBytes(t *testing.T) {
 	seed := renderGoldenSeed(t)
 	recorded, err := os.ReadDir(goldenSeedDir())
 	testutil.FatalIf(t, err != nil, "listing the recorded seed: %v", err)
-	testutil.FailIf(t, len(recorded) != len(seed), "the seed has %d files, the recording has %d", len(seed), len(recorded))
+	testutil.FailIf(t, !*recordGolden && len(recorded) != len(seed), "the seed has %d files, the recording has %d", len(seed), len(recorded))
 	for file, got := range seed {
 		t.Run(file, func(t *testing.T) {
-			testutil.AssertSameBytes(t, file, got, testutil.TestRepoFile(t, filepath.Join(goldenSeedDir(), path.Base(file))))
+			assertGolden(t, file, got, filepath.Join(goldenSeedDir(), path.Base(file)))
 		})
 	}
 }
