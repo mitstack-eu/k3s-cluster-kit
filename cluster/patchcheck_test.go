@@ -63,7 +63,7 @@ var wantAptPending = []any{
 
 func TestPatchCheck_DefaultsToTheNodesSourcesAndTheK3sReleaseFeeds(t *testing.T) {
 	body := testutil.TestRepoFile(t, "scripts/mitstack-patch-check.sh")
-	for _, needle := range []string{
+	testutil.AssertNamesAll(t, "the patch check", body,
 		"https://update.k3s.io/v1-release/channels",
 		"https://api.github.com/repos/k3s-io/k3s/releases",
 		"per_page=100",
@@ -77,9 +77,7 @@ func TestPatchCheck_DefaultsToTheNodesSourcesAndTheK3sReleaseFeeds(t *testing.T)
 		testutil.ReportK3sEnv, patchCheckAptGetEnv, patchCheckUnameEnv, reportOSReleaseEnv, patchCheckBootDirEnv,
 		testutil.ReportStateDirEnv, reportRebootRequiredEnv, patchCheckChannelsURLEnv, patchCheckReleasesURLEnv, patchCheckNowEnv,
 		patchCheckUpdateStampEnv, aptUpdateStampDefault,
-	} {
-		testutil.FailIf(t, !strings.Contains(body, needle), "the patch check does not contain %q", needle)
-	}
+	)
 }
 
 func TestPatchCheck_K3sVerdictFollowsHowManyWholeDaysBehindItsChannelItIs(t *testing.T) {

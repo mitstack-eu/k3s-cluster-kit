@@ -770,9 +770,7 @@ func TestReportScript_EnrolmentReuseProbe(t *testing.T) {
 			withK3s(k3sServingSecret(testutil.FixtureRepositoryToken))),
 		check: func(t *testing.T, r *reportRig) {
 			k3sLines := strings.Join(r.k3s.calls(t), "\n")
-			for _, read := range []string{"job", "helmchart", "app", "secret", argocdMetricsPath, kubeSystemMetricsPath, "plan", "system-upgrade", "kured"} {
-				testutil.FailIf(t, !strings.Contains(k3sLines, read), "k3s kubectl never read %s, so the checks below never saw the token it serves:\n%s", read, k3sLines)
-			}
+			testutil.AssertNamesAll(t, "the k3s kubectl calls the checks below rely on to see the token it serves:\n"+k3sLines+"\n", k3sLines, "job", "helmchart", "app", "secret", argocdMetricsPath, kubeSystemMetricsPath, "plan", "system-upgrade", "kured")
 			probes := r.probe.Received()
 			testutil.FatalIf(t, len(probes) != 1, "the probe sent %d requests, want one, so the checks below would see no probe:\n%s", len(probes), r.run.Output())
 			for _, sent := range []struct {
@@ -835,7 +833,8 @@ func servedUserData(t *testing.T, token string) string {
 	return ud
 }
 
-func assertCertManagerRead(t *testing.T, calls []k3sCall, names []string) {
+// assertOneClusterWideRead holds k3s kubectl to one JSON read of a resource named by any of names, across every namespace and filtered by fieldSelector alone.
+func assertOneClusterWideRead(t *testing.T, calls []k3sCall, fieldSelector string, names ...string) {
 	t.Helper()
 	reads := 0
 	for _, c := range calls {
@@ -845,8 +844,8 @@ func assertCertManagerRead(t *testing.T, calls []k3sCall, names []string) {
 		reads++
 		_, all := c.flags["-A"]
 		_, allLong := c.flags["--all-namespaces"]
-		testutil.FailIf(t, !all && !allLong || c.flags["--output"] != "json" || c.flags["--request-timeout"] != "10s",
-			"k3s kubectl read %s with %q, want -A -o json --request-timeout=10s", names[0], c.line())
+		testutil.FailIf(t, !all && !allLong || c.flags["--field-selector"] != fieldSelector || c.flags["--output"] != "json" || c.flags["--request-timeout"] != "10s",
+			"k3s kubectl read %s with %q, want -A --field-selector=%q -o json --request-timeout=10s", names[0], c.line(), fieldSelector)
 	}
 	testutil.FailIf(t, reads != 1, "k3s kubectl read %s %d times, want once", names[0], reads)
 }
@@ -979,24 +978,13 @@ func TestReportScript_ClusterFields(t *testing.T) {
 			testutil.FailIf(t, applies != 6, "k3s kubectl applied %d fixtures, want one per rule, 6", applies)
 		}},
 		{"defaultDenyPolicies", func(t *testing.T) {
-			reads := 0
-			for _, c := range calls {
-				if c.verb != "get" || len(c.resources()) != 1 || !slices.Contains([]string{"networkpolicies", "networkpolicy", "netpol"}, c.resources()[0]) {
-					continue
-				}
-				reads++
-				_, all := c.flags["-A"]
-				_, allLong := c.flags["--all-namespaces"]
-				testutil.FailIf(t, !all && !allLong || c.flags["--field-selector"] != "metadata.name=mitstack-default-deny" || c.flags["--output"] != "json" || c.flags["--request-timeout"] != "10s",
-					"k3s kubectl read NetworkPolicies with %q, want -A --field-selector metadata.name=mitstack-default-deny -o json --request-timeout=10s", c.line())
-			}
-			testutil.FailIf(t, reads != 1, "k3s kubectl read the generated NetworkPolicies %d times, want once", reads)
+			assertOneClusterWideRead(t, calls, "metadata.name=mitstack-default-deny", "networkpolicies", "networkpolicy", "netpol")
 		}},
 		{"certificates", func(t *testing.T) {
-			assertCertManagerRead(t, calls, []string{"certificates", "certificate", "cert", "certificates.cert-manager.io"})
+			assertOneClusterWideRead(t, calls, "", "certificates", "certificate", "cert", "certificates.cert-manager.io")
 		}},
 		{"challenges", func(t *testing.T) {
-			assertCertManagerRead(t, calls, []string{"challenges", "challenge", "challenges.acme.cert-manager.io"})
+			assertOneClusterWideRead(t, calls, "", "challenges", "challenge", "challenges.acme.cert-manager.io")
 		}},
 		{"cloudNativePG", func(t *testing.T) {
 			want := []string{"clusters.postgresql.cnpg.io", "databases.postgresql.cnpg.io", "databaseroles.postgresql.cnpg.io"}

@@ -148,13 +148,6 @@ func CarriesTokenShape(content string) bool {
 	return tokenShaped.MatchString(helmChecksums.ReplaceAllString(imageDigests.ReplaceAllString(content, "sha256:"), "$1"))
 }
 
-func ReadGolden(t *testing.T, file string) string {
-	t.Helper()
-	want, err := os.ReadFile(file)
-	FatalIf(t, err != nil, "reading the recorded bytes: %v", err)
-	return string(want)
-}
-
 func AssertSameBytes(t *testing.T, what, got, want string) {
 	t.Helper()
 	if got == want {

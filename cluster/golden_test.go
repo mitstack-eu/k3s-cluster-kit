@@ -39,7 +39,7 @@ func TestGolden_UserDataIsByteIdenticalToTheRecordedBytes(t *testing.T) {
 	for name, inputs := range goldenUserDataInputs {
 		t.Run(name, func(t *testing.T) {
 			got := renderOK(t, inputs())
-			testutil.AssertSameBytes(t, "the user data", got, testutil.ReadGolden(t, goldenUserDataPath(name)))
+			testutil.AssertSameBytes(t, "the user data", got, testutil.TestRepoFile(t, goldenUserDataPath(name)))
 		})
 	}
 }
@@ -51,7 +51,7 @@ func TestGolden_SeedIsByteIdenticalToTheRecordedBytes(t *testing.T) {
 	testutil.FailIf(t, len(recorded) != len(seed), "the seed has %d files, the recording has %d", len(seed), len(recorded))
 	for file, got := range seed {
 		t.Run(file, func(t *testing.T) {
-			testutil.AssertSameBytes(t, file, got, testutil.ReadGolden(t, filepath.Join(goldenSeedDir(), path.Base(file))))
+			testutil.AssertSameBytes(t, file, got, testutil.TestRepoFile(t, filepath.Join(goldenSeedDir(), path.Base(file))))
 		})
 	}
 }

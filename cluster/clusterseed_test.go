@@ -433,28 +433,22 @@ func TestRenderSeed_EachPinnedChartIsAnApplicationThatPrunesAndSelfHeals(t *test
 func TestRenderSeed_TraefikRunsNonRootBehindTheLoadBalancersNodePortsAndTrustsOnlyItsAddress(t *testing.T) {
 	app := seedDoc(t, PinnedVersions, testutil.SeedTraefikPath)
 	values := testutil.ChartValues(t, "traefik Application", app)
-	for _, v := range []struct {
-		path []string
-		want any
-	}{
-		{[]string{"hostNetwork"}, nil},
-		{[]string{"service", "spec", "type"}, "NodePort"},
-		{[]string{"service", "spec", "externalTrafficPolicy"}, "Local"},
-		{[]string{"ports", "web", "nodePort"}, 30080},
-		{[]string{"ports", "websecure", "nodePort"}, 30081},
-		{[]string{"ports", "web", "proxyProtocol"}, map[string]any{"trustedIPs": []any{"10.255.0.254"}}},
-		{[]string{"ports", "websecure", "proxyProtocol"}, map[string]any{"trustedIPs": []any{"10.255.0.254"}}},
-		{[]string{"podSecurityContext", "runAsNonRoot"}, true},
-		{[]string{"podSecurityContext", "runAsUser"}, 65532},
-		{[]string{"securityContext", "capabilities"}, map[string]any{"drop": []any{"ALL"}}},
-		{[]string{"providers", "kubernetesIngress", "publishedService", "enabled"}, false},
-		{[]string{"updateStrategy", "rollingUpdate", "maxSurge"}, 0},
-		{[]string{"updateStrategy", "rollingUpdate", "maxUnavailable"}, 1},
-		{[]string{"ingressClass", "name"}, "traefik"},
-	} {
-		got := testutil.Dig(values, v.path...)
-		testutil.FailIf(t, !reflect.DeepEqual(got, v.want), "traefik helm.values %s = %#v, want %#v", strings.Join(v.path, "."), got, v.want)
-	}
+	testutil.AssertPaths(t, "traefik helm.values", values, map[string]any{
+		"hostNetwork":                                          nil,
+		"service.spec.type":                                    "NodePort",
+		"service.spec.externalTrafficPolicy":                   "Local",
+		"ports.web.nodePort":                                   30080,
+		"ports.websecure.nodePort":                             30081,
+		"ports.web.proxyProtocol":                              map[string]any{"trustedIPs": []any{"10.255.0.254"}},
+		"ports.websecure.proxyProtocol":                        map[string]any{"trustedIPs": []any{"10.255.0.254"}},
+		"podSecurityContext.runAsNonRoot":                      true,
+		"podSecurityContext.runAsUser":                         65532,
+		"securityContext.capabilities":                         map[string]any{"drop": []any{"ALL"}},
+		"providers.kubernetesIngress.publishedService.enabled": false,
+		"updateStrategy.rollingUpdate.maxSurge":                0,
+		"updateStrategy.rollingUpdate.maxUnavailable":          1,
+		"ingressClass.name":                                    "traefik",
+	})
 	labels := testutil.Dig(app, "spec", "syncPolicy", "managedNamespaceMetadata", "labels")
 	want := map[string]any{"pod-security.kubernetes.io/enforce": "restricted", "pod-security.kubernetes.io/enforce-version": "latest"}
 	testutil.FailIf(t, !reflect.DeepEqual(labels, want), "traefik Application managedNamespaceMetadata.labels = %#v, want %#v", labels, want)

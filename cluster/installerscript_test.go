@@ -128,9 +128,7 @@ func TestInstaller_AK3sCopyThatFailsInstallsNothingAndNamesTheImage(t *testing.T
 			run := runInstaller(t, images)
 
 			testutil.FatalIf(t, run.err == nil, "the installer where %s error = nil; want a failure:\n%s", c.name, run.output)
-			for _, want := range []string{installerLine(images.versions), "could not copy the k3s binary from " + images.versions.K3sImage, c.says} {
-				testutil.FailIf(t, !strings.Contains(run.output, want), "the installer where %s printed no %q:\n%s", c.name, want, run.output)
-			}
+			testutil.AssertNamesAll(t, "the installer's output where "+c.name+":\n"+run.output+"\n", run.output, installerLine(images.versions), "could not copy the k3s binary from "+images.versions.K3sImage, c.says)
 			testutil.FailIf(t, strings.Contains(run.output, "the k3s binary "+images.versions.K3sVersion+" matches"), "the installer printed a match for a binary it could not copy:\n%s", run.output)
 			testutil.FailIf(t, run.installArgs != nil, "the installer installed a binary it could not copy, with arguments %q; want install not run", run.installArgs)
 		})
