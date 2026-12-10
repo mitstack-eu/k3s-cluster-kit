@@ -30,6 +30,10 @@ compares them byte for byte with the recordings in `testdata/golden/`. The
 seed is the set of files a block writes into a new cluster repository. An
 edit to a file either one carries, such as the enrol script or
 `node-agent.yaml`, fails that test until you record the new bytes on purpose.
+To record them, run `go test ./cluster/ -run TestGolden_ -args -record`, then
+read the diff in `testdata/golden/` before you commit it. The user data holds
+gzip bytes, and Go's gzip output can change between Go releases, so a change
+of the `toolchain` line in `go.mod` needs a new recording as well.
 
 | File in `scripts/` | What it does on the node | Test file |
 |---|---|---|
@@ -170,11 +174,11 @@ reason not yet established.
 
 | Job | What it proves |
 |---|---|
-| `go` | Calls block-kit's Go template, the shared workflow `ci-go.yml` in mitstack-eu/block-kit, at the full commit SHA of release v0.93.0, since a SHA cannot be moved the way a tag can. The template builds, vets and lints the module under the kit's lint settings, runs `go test -race` and govulncheck, and scans the repository with gitleaks, osv-scanner, Trivy's settings scan, Semgrep and zizmor. A finding passes only as a dated entry in `security/exceptions.yaml` whose proof links a public source showing why the finding stands, such as the kernel's manual, the Kubernetes CSI guide or the upstream line that has no fix |
-| `security` | Every other job but `release` passed. It is the one check `main` requires, so a pull request merges only when all of them pass |
-| `polling-check` | On a pull request, `checkpolls`, the check block-kit ships for added sleeps and polling intervals, judges every line the change adds against its base commit and fails a `time.Sleep`, a ticker or a shell `sleep`, naming each file and line. It runs as a tool of the `ci` module, a Go module of its own under `ci/`. Its `ci/go.mod` alone names the check's block-kit release, because the kit's own `go.mod` sets the tools image its recorded user data names. A human reviewer judges the waits `checkpolls -help` says the check cannot see, such as a timer reset inside a loop or a `time.After` in a select |
+| `go` | Calls block-kit's Go template, the shared workflow `ci-go.yml` in mitstack-eu/block-kit, at the full commit SHA of release v0.93.0, since a SHA cannot be moved the way a tag can. The template builds, vets and lints the module under block-kit's lint settings, runs `go test -race` and govulncheck, and scans the repository with gitleaks, osv-scanner, Trivy's settings scan, Semgrep and zizmor. A finding passes only as an entry in `security/exceptions.yaml`, which names the scan's `rule`, the `object` file it flags, the `reason` the finding stands, a `proof` https link to a public source for that reason, such as the kernel's manual, the Kubernetes CSI guide or the upstream line that has no fix, and an `expires` date |
+| `security` | Gathers every other job but `release` into one result, and fails unless each of them succeeded. It is the one check `main` requires, so a pull request merges only when all of them pass. A job that runs but skips its check step, as `polling-check` does on a push, still counts as succeeded |
+| `polling-check` | On a pull request, `checkpolls`, the check block-kit ships for added sleeps and polling intervals, judges every line the change adds against its base commit and fails a `time.Sleep`, a ticker or a shell `sleep`, naming each file and line. It runs as a tool of the `ci` module, a Go module of its own under `ci/`. Its `ci/go.mod` alone names the check's block-kit release. The repository's own `go.mod` cannot, because the block-kit release it names also picks the tools image the recorded user data downloads, so moving it would change those recordings. A human reviewer judges the waits `checkpolls -help` says the check cannot see, such as a timer reset inside a loop or a `time.After` in a select |
 | `kyverno-test` | Each admission policy gives its accepted and refused fixtures the expected result |
-| `localpv-lvm` | On a real k3s node, the storage driver a dedicated server's cluster runs, OpenEBS LocalPV-LVM, which cuts each volume from the node's LVM disk group, binds a claim whose pod writes to the volume and reads it back, and its node and controller pods run with no restart. The steps are under "How CI proves the storage on k3s" |
+| `localpv-lvm` | OpenEBS LocalPV-LVM is the storage driver a dedicated server's cluster runs, and it cuts each volume from the node's LVM disk group. On a real k3s node, it binds a claim, the claim's pod writes to the volume and reads it back, and the driver's pods run with no restart. "How CI proves the storage on k3s" gives the steps |
 | `openbao-boot` | The recorded user data of a cluster that hosts the platform initialises OpenBao and writes the GitHub App's key into it |
 | `node-agent-reads` | The node agent's report container reads the cluster through its service account, the host container archives the host's evidence under its read-only root filesystem, and the report's proof script gets a token the API server signed |
 | `release` | On a push to `main`, once `security`, `kyverno-test`, `localpv-lvm`, `openbao-boot` and `node-agent-reads` pass, tags the commit with the version `.github/version` names |
@@ -283,7 +287,16 @@ boots k3s with the recorded seed's `node-agent.yaml`, in
 the report container's `kubectl get --request-timeout=10s` reads return the
 node and the pods in `argocd` through its service account.
 
-It then runs the report container's proof script on a sample body, the way
+It then runs `mitstack-host` once in the host container, which runs as root
+with a read-only root filesystem, and lists the archive from the report
+container. The CI runner is not enrolled, so this run reads a stand-in
+`enrolment.json` from a temporary directory through `MITSTACK_ENROLMENT_DIR`
+and keeps its state there through `MITSTACK_STATE_DIR`. It writes its archive
+to `/run/mitstack-host/proof`, apart from the container's own five-minute
+run, and sets `MITSTACK_SYSTEMD_RUN=true` so it starts no scan on the runner.
+The step passes when the report container's `tar -tf` lists at least one file.
+
+Last, it runs the report container's proof script on a sample body, the way
 `report.sh` does. The proof passes when the token's audiences are
 `https://api.mitstack.dev` and the body's `report-sha256:` digest, and a
 TokenReview for `https://api.mitstack.dev` reads it as authenticated, which
