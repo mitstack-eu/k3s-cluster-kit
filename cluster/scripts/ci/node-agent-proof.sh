@@ -104,11 +104,7 @@ got=$(kubectl -n mitstack-node exec deployment/mitstack-node-agent -c report -- 
 echo "node-agent-proof: PASS: the report container listed the pods in argocd"
 echo "::endgroup::"
 
-# The host container runs as root with a read-only root filesystem, so its one
-# writable place is the evidence volume the report container reads. This host
-# is not enrolled, so the run reads a stand-in enrolment from a directory of
-# its own, keeps its state and archive apart from the container's own loop,
-# and starts no detached scan, which is host work and not the container's.
+# The runner is not enrolled, so this run reads a stand-in enrolment, writes only into its own corner of the evidence volume, and starts no scan.
 echo "::group::the host container's archive of the host's evidence"
 host_fixture=$(mktemp -d)
 printf '{}\n' > "$host_fixture/enrolment.json"
