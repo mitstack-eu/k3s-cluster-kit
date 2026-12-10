@@ -137,8 +137,7 @@ go test -run 'TestGolden' ./...
 ## What CI runs
 
 `.github/workflows/ci.yml` runs on every pull request, every push to `main`
-and a manual run. Every job runs from the `cluster/` directory on
-`ubuntu-24.04`, one of GitHub's
+and a manual run. Every job runs on `ubuntu-24.04`, one of GitHub's
 [standard hosted runners for public repositories](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
 GitHub's
 [Actions billing page](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
@@ -171,9 +170,11 @@ reason not yet established.
 
 | Job | What it proves |
 |---|---|
-| `test` | On a pull request, `checkpolls`, the check that block-kit, the shared kit every block builds on, ships for added sleeps and polling intervals, judges every line the change adds against its base commit and fails a `time.Sleep`, a ticker or a shell `sleep`, naming each file and line. It runs as a tool of the `ci` module, a Go module of its own under `ci/`. Its `ci/go.mod` alone names the check's block-kit release, because the kit's own `go.mod` sets the tools image its recorded user data names. A human reviewer judges the waits `checkpolls -help` says the check cannot see, such as a timer reset inside a loop or a `time.After` in a select. `go vet ./...` and `go test -race ./...` then pass |
+| `go` | Block-kit, the shared kit every block builds on, runs its Go template, `ci-go.yml` at release v0.93.0, called by that release's commit. The template builds, vets and lints the module under the kit's lint settings, runs `go test -race` and govulncheck, and scans the repository with gitleaks, osv-scanner, Trivy's settings scan, Semgrep and zizmor. A finding passes only as a dated entry in `security/exceptions.yaml` whose proof links the vendor's documentation |
+| `security` | Every job of the Go template passed. It is the check `main` requires |
+| `polling-check` | On a pull request, `checkpolls`, the check block-kit ships for added sleeps and polling intervals, judges every line the change adds against its base commit and fails a `time.Sleep`, a ticker or a shell `sleep`, naming each file and line. It runs as a tool of the `ci` module, a Go module of its own under `ci/`. Its `ci/go.mod` alone names the check's block-kit release, because the kit's own `go.mod` sets the tools image its recorded user data names. A human reviewer judges the waits `checkpolls -help` says the check cannot see, such as a timer reset inside a loop or a `time.After` in a select |
 | `kyverno-test` | Each admission policy gives its accepted and refused fixtures the expected result |
-| `localpv-lvm` | A dedicated seed's LocalPV-LVM binds a claim on a real k3s node |
+| `localpv-lvm` | On a real k3s node, a dedicated seed's LocalPV-LVM binds a claim whose pod writes to the volume and reads it back, and its node and controller pods run with no restart |
 | `openbao-boot` | The recorded user data of a cluster that hosts the platform initialises OpenBao and writes the GitHub App's key into it |
 | `node-agent-reads` | The node agent's report container reads the cluster through its service account, and its proof script gets a token the API server signed |
 | `release` | On a push to `main`, once every job above passes, tags the commit with the version `.github/version` names |
@@ -207,9 +208,17 @@ this, in order:
    the controller and node plugin to roll out.
 4. It checks that `openebs-lvm` is the only default storage class.
 5. It claims 1Gi with no class named, waits for the claim to bind, and checks
-   with `lvs --units b` that its logical volume is 1073741824 bytes.
+   with `lvs --units b` that its logical volume is 1073741824 bytes. The
+   claim's pod, busybox pinned by digest, writes a line naming the volume to
+   `/data` and reads it back.
 6. It claims 8Gi, more than `vg0` has free, and checks that the claim stays
    `Pending` for 120 seconds while `vg0` still holds only the first volume.
+7. It lists the LocalPV-LVM pods and checks that the node pod and the
+   controller pod are each `Running` with no container restarted.
+
+Sourced, the script defines its checks and runs none of its steps, so
+`localpvlvmproof_test.go` runs the pod and the write checks against a fake
+k3s.
 
 Each check that fails stops the job with a line starting
 `localpv-lvm-proof: FAIL:`, followed by the cluster's pods, claims, events,

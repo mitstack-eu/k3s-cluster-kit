@@ -3,7 +3,7 @@
 # Every event builds, tests with the race detector and scans the repository
 # through block-kit's Go template, runs the Kyverno policy tests and the three
 # k3s proofs, each of which boots a real k3s node: localpv-lvm binds a claim on
-# a dedicated seed's storage, openbao-boot initialises OpenBao and writes the
+# a dedicated seed's storage and writes and reads it from a pod, openbao-boot initialises OpenBao and writes the
 # GitHub App's key from the recorded user data, and node-agent-reads reads the
 # cluster with the node agent's service account. A pull request also fails
 # when it adds a fixed sleep or a polling interval.
