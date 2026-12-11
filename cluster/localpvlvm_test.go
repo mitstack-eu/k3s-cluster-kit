@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	// wantLocalPVLVMTree is what `git rev-parse v0.6.0:localpv-lvm` answers in mitstack-eu/cluster-bases.
-	wantLocalPVLVMTree        = "3b36357a2ada9d3e7c76d8617ab34322c3a45ea3"
+	// wantLocalPVLVMTree is what `git rev-parse v0.7.0:localpv-lvm` answers in mitstack-eu/cluster-bases.
+	wantLocalPVLVMTree        = "d8f42349f9d4f8c79d01c630241f2f17177fb995"
 	wantLocalPVLVMApplication = "cluster/localpv-lvm.yaml"
 	wantLocalPVLVMDir         = "cluster-bases/localpv-lvm"
 )

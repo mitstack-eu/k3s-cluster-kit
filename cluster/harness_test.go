@@ -1245,7 +1245,7 @@ func renderCC(t *testing.T, in UserDataInputs) (string, testutil.CloudConfig) {
 
 const (
 	// wantClusterBasesTag is the mitstack-eu/cluster-bases release the seed copies its components from.
-	wantClusterBasesTag = "v0.6.0"
+	wantClusterBasesTag = "v0.7.0"
 )
 
 var imageByDigest = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)

@@ -11,46 +11,31 @@ exceptions:
     expires: 2027-12-09
   - rule: trivy:KSV-0017
     object: cluster/clusterbases/localpv-lvm/lvm-localpv.yaml
-    reason: The LVM node plugin creates logical volumes and mounts them for pods on the host, and the chart sets privileged on that container in its template with no value to change it.
-    proof: https://kubernetes-csi.github.io/docs/deploying.html
+    reason: The chart's node plugin mounts the kubelet directory with Bidirectional propagation, at lvm-node.yaml lines 130-134 of lvm-localpv v1.10.1, and Kubernetes allows Bidirectional propagation only in a privileged container.
+    proof: https://github.com/kubernetes/website/blob/3dd6532e24b292509489003528c7a6920f4295bb/content/en/docs/concepts/storage/volumes.md?plain=1#L561-L577
     expires: 2027-12-09
   - rule: trivy:KSV-0121
     object: cluster/clusterbases/localpv-lvm/lvm-localpv.yaml
-    reason: The LVM node plugin reaches the host's block devices through the host's /dev, which the chart mounts in its template with no value to change it.
-    proof: https://kubernetes-csi.github.io/docs/deploying.html
-    expires: 2027-12-09
-  - rule: trivy:KSV-0014
-    object: cluster/clusterbases/localpv-lvm/lvm-localpv.yaml
-    reason: Upstream has no fix. Chart 1.10.1, the newest release, and its develop branch fix the node plugin's container securityContext in the template with no readOnlyRootFilesystem, and pass the chart's securityContext values only into each pod's securityContext, where that container field cannot go.
-    proof: https://github.com/openebs/lvm-localpv/blob/v1.10.1/deploy/helm/charts/templates/lvm-node.yaml#L67-L70
-    expires: 2027-12-09
-  - rule: trivy:KSV-0041
-    object: cluster/clusterbases/localpv-lvm/lvm-localpv.yaml
-    reason: Upstream has no fix. Chart 1.10.1, the newest release, and its develop branch grant the snapshotter role get and list on secrets in the template, with no value to drop it.
-    proof: https://github.com/openebs/lvm-localpv/blob/v1.10.1/deploy/helm/charts/templates/rbac.yaml#L85-L87
-    expires: 2027-12-09
-  - rule: trivy:KSV-0056
-    object: cluster/clusterbases/localpv-lvm/lvm-localpv.yaml
-    reason: Upstream has no fix. Chart 1.10.1, the newest release, and its develop branch grant the provisioner role write on services in the template, with no value to drop it.
-    proof: https://github.com/openebs/lvm-localpv/blob/v1.10.1/deploy/helm/charts/templates/rbac.yaml#L20-L22
+    reason: The LVM node plugin builds a volume's resize command around the volume's device path, which it composes from DevMapperPath, the volume group and the volume's name. In a run on a scratch k3s cluster on 2026-12-10 with the chart's mount of the host's /dev removed, the restarted plugin had no device for an existing volume, and expanding it failed with "Failed libblkid probe setup for /dev/vg0/pvc-91ecd78f-03de-4c80-b277-72ed7f7e6e98". The same expand succeeded once the mount was back. No narrower mount was tried.
+    proof: https://github.com/openebs/lvm-localpv/blob/e8a234cbfeef5fa16fde1330c8de2d91e31831f1/pkg/lvm/lvm_util.go#L671-L746
     expires: 2027-12-09
   - rule: trivy:KSV-0041
     object: cluster/clusterbases/cloudnative-pg/cloudnative-pg.yaml
-    reason: The CloudNativePG operator generates each cluster's passwords and TLS certificates and stores them in secrets it manages.
-    proof: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/docs/src/security.md#role-based-access-control-rbac
+    reason: Unless a cluster is given its own certificates and passwords, the CloudNativePG operator generates random passwords and TLS certificates for it and stores them in Secrets.
+    proof: https://github.com/cloudnative-pg/cloudnative-pg/blob/2a35abb4628f209d149825ef3c38011e0701ff2f/docs/src/security.md?plain=1#L395-L399
     expires: 2027-12-09
   - rule: trivy:KSV-0053
     object: cluster/clusterbases/cloudnative-pg/cloudnative-pg.yaml
-    reason: The CloudNativePG operator takes a backup by running the backup command inside the instance pod through pods/exec.
-    proof: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/internal/controller/backup_controller.go#L121
+    reason: The CloudNativePG operator starts a backup by executing "/controller/manager backup" in the Postgres container of an instance's pod.
+    proof: https://github.com/cloudnative-pg/cloudnative-pg/blob/2a35abb4628f209d149825ef3c38011e0701ff2f/internal/controller/backup_controller.go#L967-L1007
     expires: 2027-12-09
   - rule: trivy:KSV-0056
     object: cluster/clusterbases/cloudnative-pg/cloudnative-pg.yaml
-    reason: The CloudNativePG operator manages the services that point applications at the current primary, and moves them on failover and switchover.
-    proof: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/docs/src/security.md#role-based-access-control-rbac
+    reason: The CloudNativePG operator controls the Services applications reach Postgres through, and points them at the new primary on a failover or switchover.
+    proof: https://github.com/cloudnative-pg/cloudnative-pg/blob/2a35abb4628f209d149825ef3c38011e0701ff2f/docs/src/security.md?plain=1#L408-L412
     expires: 2027-12-09
   - rule: trivy:KSV-0114
     object: cluster/clusterbases/cloudnative-pg/cloudnative-pg.yaml
-    reason: The CloudNativePG operator injects its self-signed webhook CA into its validating and mutating webhook configurations.
-    proof: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/docs/src/security.md#role-based-access-control-rbac
+    reason: The CloudNativePG operator injects its self-signed webhook CA into both its validating and its mutating webhook configuration, which validate and mutate the resources it manages.
+    proof: https://github.com/cloudnative-pg/cloudnative-pg/blob/2a35abb4628f209d149825ef3c38011e0701ff2f/docs/src/security.md?plain=1#L414-L418
     expires: 2027-12-09

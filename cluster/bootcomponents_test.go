@@ -26,7 +26,7 @@ const (
 	wantOpenBaoCADir = "/etc/mitstack/openbao-ca"
 )
 
-// wantBootTrees is what `git rev-parse v0.6.0:<dir>` answers in mitstack-eu/cluster-bases for each boot component.
+// wantBootTrees is what `git rev-parse v0.7.0:<dir>` answers in mitstack-eu/cluster-bases for each boot component.
 var wantBootTrees = map[string]string{
 	"openbao":          "77f51483e46bf7c807e55e077715fa85eeea68d3",
 	"cert-manager":     "e4f72d0f4d17a47fc61aa2dcc0cdd696abbbf826",

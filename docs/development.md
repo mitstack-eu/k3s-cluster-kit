@@ -200,8 +200,9 @@ entry names five things:
 - `object`, the file the rule flags;
 - `reason`, why the finding stands;
 - `proof`, an https link to a public source for that reason, such as the
-  kernel's manual, the Kubernetes CSI guide or the upstream line that has no
-  fix;
+  kernel's manual, the Kubernetes documentation or the upstream code that uses
+  the setting or permission the scan flags. Where no source says why the
+  component needs it, the reason also describes the test run that showed it;
 - `expires`, the date after which the entry stops passing.
 
 ### How the admission policies are tested
