@@ -263,7 +263,7 @@ func TestDatabaseSlicesPolicy_GrantsEachPodExactlyItsAllows(t *testing.T) {
 }
 
 const (
-	// wantCloudNativePGTree is what `git rev-parse v0.6.0:cloudnative-pg` answers in mitstack-eu/cluster-bases.
+	// wantCloudNativePGTree is what `git rev-parse v0.7.0:cloudnative-pg` answers in mitstack-eu/cluster-bases.
 	wantCloudNativePGTree        = "761b32a055880d3840d5500a49b80205d30f1877"
 	wantCloudNativePGApplication = "cluster/cloudnative-pg.yaml"
 )
