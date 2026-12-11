@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	clusterBasesTag = "v0.6.0"
+	clusterBasesTag = "v0.7.0"
 
 	seedLocalPVLVMFile = "cluster/localpv-lvm.yaml"
 	localPVLVMDir      = "cluster-bases/localpv-lvm"
