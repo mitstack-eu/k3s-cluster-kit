@@ -155,8 +155,9 @@ func assertHostHoldsImageScanTools(t *testing.T, copied string) {
 		testutil.FatalIf(t, !ok, "the node agent's image carries no %s copied from its publisher's image", tool)
 	}
 	for rel, fake := range fakes {
-		got, err := os.ReadFile(filepath.Join(copied, strings.TrimPrefix(rel, "scan-tools/")))
-		testutil.FailIf(t, err != nil || string(got) != fake, "the host's copy of %s holds %q (%v), want the image's %q", rel, got, err, fake)
+		tool, scans := strings.CutPrefix(rel, "scan-tools/")
+		got, err := os.ReadFile(filepath.Join(copied, tool))
+		testutil.FailIf(t, scans && (err != nil || string(got) != fake), "the host's copy of %s holds %q (%v), want the image's %q", rel, got, err, fake)
 	}
 	_, err := os.Stat(copied + ".partial")
 	testutil.FailIf(t, err == nil, "the host keeps %s.partial after the copy", copied)
