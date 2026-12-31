@@ -420,15 +420,18 @@ spec:
           requests: {cpu: 10m, memory: 16Mi}
           limits: {cpu: 100m, memory: 64Mi}
 ---
-# The generated default-deny leaves the report and the refresh only the API
-# server, DNS, Argo CD's server and HTTPS to the platform.
+# On top of the generated default-deny this allows the API server, DNS, Argo
+# CD's server and HTTPS to any address. Cilium adds policies up, so this one
+# leaves out the state watcher, whose own policy is narrower.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
   name: mitstack-node-egress
   namespace: mitstack-node
 spec:
-  endpointSelector: {}
+  endpointSelector:
+    matchExpressions:
+    - {key: k8s:app.kubernetes.io/name, operator: NotIn, values: [mitstack-state-watcher]}
   egress:
   - toEntities: [kube-apiserver]
   - toEndpoints:

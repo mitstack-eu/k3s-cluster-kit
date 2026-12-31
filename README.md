@@ -18,14 +18,15 @@ means a hardening fix lands once and reaches every block that builds a node.
 The module holds two Go packages. `github.com/mitstack-eu/k3s-cluster-kit/cluster`
 renders, and `github.com/mitstack-eu/k3s-cluster-kit/testutil` holds what the
 tests share, as "How you change the module" describes. The `cluster` package's
-two entry points render the two things every cluster starts from:
+three entry points render what a cluster starts from:
 
 | Function | What it returns | Where it is defined |
 |---|---|---|
 | `RenderUserData` | The cloud-init document a new server boots with: the k3s config, the boot manifests, the node scripts, the systemd units and the apt settings | `cluster/render.go` |
 | `RenderSeed` | The files the block writes into a new cluster repository, keyed by path, which Argo CD then syncs | `cluster/clusterseed.go` |
+| `RenderStateWatcher` | One more file for that repository, the [state watcher](#how-the-platform-hears-of-a-change-of-state) | `cluster/statewatcher.go` |
 
-Both return the same bytes for the same inputs. For example, this renders the
+Each returns the same bytes for the same inputs. For example, this renders the
 user data of a Cloud server at the reviewed pins:
 
 ```go
@@ -43,6 +44,47 @@ platform itself. The user data then also boots OpenBao, cert-manager,
 trust-manager, External Secrets, Sealed Secrets and Traefik from k3s's
 auto-deploy directory, so the cluster comes up while the platform is down.
 
+## How the platform hears of a change of state
+
+The node report tells the platform about the cluster as a whole every few
+minutes. The state watcher runs beside it and tells how each resource does
+within seconds of a change: `ok`, `degraded`, `down` or `changing`. It is one
+pod of the Deployment `mitstack-state-watcher` in the namespace
+`mitstack-node`, and it starts once a block writes what `RenderStateWatcher`
+returns:
+
+```go
+files, err := cluster.RenderStateWatcher(cluster.StateWatcherInputs{
+	PlatformOrigin: cluster.PlatformOrigin,
+	SubscriptionID: "sub_0123456789ab",
+	Resource:       "example.cluster",
+})
+```
+
+`Resource` is the cluster's own resource. The watcher counts the nodes and the
+Argo CD Applications of the seed under it. Any other object counts under the
+`mitstack.dev/subscription` and `mitstack.dev/resource` labels it carries, and
+one without both is left out. The node agent's own scheduled job,
+`mitstack-repo-token`, carries neither.
+
+The program is
+[talos-cluster-kit's](https://github.com/mitstack-eu/talos-cluster-kit#how-mitstack-hears-how-each-resource-does),
+so clusters of both kits are judged by the same rules, which that page lists.
+The node agent's image builds it at the version
+`cluster/scripts/nodeagent/statewatcher/go.mod` requires. The pod cannot start
+from an image built before release 0.6.0. Before you call
+`RenderStateWatcher`, check that `cluster/scripts/nodeagent/digest` names a
+newer one, as [the development page](docs/development.md) explains.
+
+The watcher's account may list and watch the kinds it judges, and may mint a
+ten-minute token that proves one request to the platform. It can read no
+Secret and write nothing. A `CiliumNetworkPolicy` lets it reach DNS, the API
+server and the platform's name, and lets nothing reach it. The node agent's
+own policy, `mitstack-node-egress`, allows HTTPS to every address and Cilium
+adds policies up, so that policy leaves the watcher's pod out. On a repository
+seeded before release 0.6.0 it does not, and the watcher may reach any address
+on port 443 there until `cluster/node-agent.yaml` is written again.
+
 ## Where each part lives
 
 | Part | Files | What they hold |
@@ -50,7 +92,7 @@ auto-deploy directory, so the cluster comes up while the platform is down.
 | The render | `cluster/render.go`, `cluster/scripts.go` | The cloud-config document, the k3s server config, the bootstrap Cilium and Argo CD charts, the node scripts it embeds from `cluster/scripts/`, and block-kit's copy helper, which the k3s installer runs |
 | The cluster seed | `cluster/clusterseed.go`, `cluster/cloudnativepg.go`, `cluster/localpvlvm.go` | The Argo CD Applications and objects a cluster repository starts with, and the components copied from a release of mitstack-eu/cluster-bases, the repository of pinned third-party manifests, into `cluster/clusterbases/` |
 | The boot components | `cluster/bootcomponents.go`, `cluster/bootsecrets.go` | What a cluster that hosts the platform starts before Argo CD runs, the Sealed Secrets key pair it boots with, and the Job that initialises OpenBao |
-| The node agent | `cluster/scripts/nodeagent/` | The image that runs the node report, the repository-token refresh, the patch check and OpenBao's init, its manifest, and the digest of the signed image the seed pins |
+| The node agent | `cluster/scripts/nodeagent/` | The image that runs the node report, the state watcher, the repository-token refresh, the patch check and OpenBao's init, its manifests, and the digest of the signed image the seed pins |
 | The hardening | `cluster/units.go`, `cluster/unattendedupgrades.go`, `cluster/admission.go` | The metadata guard that drops pod traffic to Hetzner's metadata service, SSH masked at boot, unattended upgrades in a maintenance window, and the Kyverno admission policies in `cluster/admission/` |
 | The mutual TLS | `cluster/clusterbases/openbao/tls.yaml`, `cluster/scripts/nodeagent/openbao.py` | OpenBao's serving certificate from the cluster's own authority, and the node agent's client, which trusts that authority alone |
 
