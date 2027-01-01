@@ -47,9 +47,11 @@ of the `toolchain` line in `go.mod` needs a new recording as well.
 
 The node agent's own files sit in `scripts/nodeagent/`. The node agent is
 the image `ghcr.io/mitstack-eu/mitstack-node-agent`, which runs the node
-report, the repository-token refresh and the patch check inside the cluster.
-Its `Dockerfile` copies `host.sh`, `report.sh`, `repo-token.sh` and
-`openbao.py` into `/opt/mitstack/` as the commands `mitstack-host`,
+report, the state watcher, the repository-token refresh and the patch check
+inside the cluster. Its `Dockerfile` builds the watcher, the command
+`state-watcher`, from the module in `scripts/nodeagent/statewatcher/`. It
+copies `host.sh`, `report.sh`, `repo-token.sh` and `openbao.py` into
+`/opt/mitstack/` as the commands `mitstack-host`,
 `mitstack-report`, `mitstack-repo-token` and `mitstack-openbao`. Beside them
 it copies `collect.sh`, `mitstack-patch-check.sh`, `mitstack-scan.py` and
 `refusal-reason.sh`. The image also carries `bash`, `curl`, `gpg`, `openssl`,
@@ -72,6 +74,8 @@ another image.
 | `repo-token.sh` | Runs as `mitstack-repo-token` and patches the password of each repository Secret | `repotokenscript_test.go` |
 | `openbao.py` | Runs as `mitstack-openbao` on mitstack's own cluster, where its `init` initialises OpenBao, its `write-app-key` keeps the GitHub App's key in OpenBao, and its `write-app-secrets` writes each app's sealed values to its namespace's path | `openbaoscript_test.go` |
 | `node-agent.yaml` | The objects the seed writes as `cluster/node-agent.yaml` in the cluster repository | `nodeagent_test.go` |
+| `state-watcher.yaml` | The objects `RenderStateWatcher` returns as `cluster/state-watcher.yaml` | `statewatcher_test.go` |
+| `statewatcher/` | A Go module that holds no code. Its `go.mod` requires talos-cluster-kit's state watcher at one version and names it as a `tool`, and its `go.sum` pins what that program is built from. The kit's own `go.mod` cannot require it, since it would then move to that program's block-kit release and change the tools image a node downloads | `statewatcher_apiserver_test.go` |
 | `digest` | The digest of the signed image the seed pins | `nodeagent_test.go` |
 
 hcloud-k3s-cluster's CI builds and signs the node agent's image from the
@@ -79,11 +83,13 @@ release that block requires, because the admission policy
 `mitstack-verify-node-agent-signature` trusts that workflow's signature. A new
 image therefore takes two releases: one carrying the new sources, which the
 block's `main` signs, and one moving `scripts/nodeagent/digest` to the digest
-it signed.
+it signed. A block writes `cluster/state-watcher.yaml` only once that digest
+names an image that holds `state-watcher`, since the pod cannot start from an
+older one.
 
 ### How placeholders are filled
 
-Two files hold placeholders in `__NAME__` form, which the Go code fills
+Three files hold placeholders in `__NAME__` form, which the Go code fills
 before the file reaches a node. YAML reserves `@` and cannot read a value
 that starts with it, so an `@NAME@` placeholder would leave
 `node-agent.yaml` unreadable to Trivy, and Semgrep's shell parser refuses a
@@ -95,6 +101,9 @@ security scans read each file as the repository holds it:
 | `mitstack-enrol.sh` | `__REFUSAL_REASON__` | `scripts.go`, with the shared `refusal_reason` function |
 | `nodeagent/node-agent.yaml` | `__NODE_AGENT_IMAGE__` | `clusterseed.go`, with the image at the digest `scripts/nodeagent/digest` pins |
 | `nodeagent/node-agent.yaml` | `__REPORT_PROOF_SCRIPT__` | `clusterseed.go`, with block-kit's `reportproof.TokenRequestScript` as a quoted string, which the report container runs with `bash -c` |
+| `nodeagent/state-watcher.yaml` | `__NODE_AGENT_IMAGE__` | `statewatcher.go`, with the same image |
+| `nodeagent/state-watcher.yaml` | `__PLATFORM_ORIGIN__`, `__PLATFORM_HOST__`, `__PLATFORM_PORT__`, `__SUBSCRIPTION_ID__`, `__RESOURCE__` | `statewatcher.go`, with the values of `StateWatcherInputs` |
+| `nodeagent/state-watcher.yaml` | `__CLUSTER_APPLICATIONS__` | `statewatcher.go`, with the names of the seed's own Argo CD Applications |
 
 `refusal-reason.sh` starts with a shebang only so that it lints on its own,
 and the splice leaves that line out. The image's repository-token script
@@ -116,12 +125,13 @@ in `harness_test.go`.
 | Test file | What it runs | Against what |
 |---|---|---|
 | `nodescript_test.go` | The rendered node script, with `sh` | A fake metadata service |
-| `enrolscript_test.go` | The rendered enrol script | A local HTTPS server that plays the enrolment endpoint. Three cases wait out the script's retries, about 30 seconds each, and they run in parallel |
+| `enrolscript_test.go` | The rendered enrol script | A local HTTPS server that plays the endpoint a new cluster enrols at. Three cases wait out the script's retries, about 30 seconds each, and they run in parallel |
 | `reportscript_test.go` | The image's `mitstack-host` and `mitstack-report` | A local HTTPS server playing the report endpoint. A fake `nsenter` runs the collection in the test's own namespaces, and a fake `journalctl`, a fake `k3s` that also answers as `kubectl`, and fake `ss`, `systemctl` and `nft` answer it |
 | `reportproof_test.go` | The image's `mitstack-report`, signing with a stub proof script, and once with block-kit's token request script | The report suite's fakes, with the fake `k3s` minting the token `kubectl create token` asks for |
 | `reportcompare_test.go` | The same scripts over the same fakes | Checks that the report carries every field path of the host report kept in `testdata/host-report-3.0.0.sh` |
 | `repotokenscript_test.go` | The image's `mitstack-repo-token` | A local HTTPS server playing the refresh endpoint, with `kubectl` answered by the fake `k3s` |
 | `nodeagent_test.go` | The seeded node agent's objects, and the probe Job's command | The rights the platform's ADR 0087 grants the node agent, and a fake `curl`, so one case waits out the pod's 10 seconds |
+| `statewatcher_apiserver_test.go` | The state watcher, built from its module and run as its Deployment says | A k3s API server in a container, without controllers or nodes, whose object statuses the test writes, and a local HTTPS server playing the platform. It needs Docker |
 | `clusterseed_test.go` | The seeded `Application`s | The boot `HelmChart`s they must match |
 | `installerscript_test.go` | The rendered installer, beside the rendered copy helper | Block-kit's fake registry from `toolstest`, serving a fake k3s-upgrade image and a fake tools image. Stub `uname`, `install` and `sleep` commands, and a `docker` that fails, so the helper reads over the registry's HTTP API |
 | `patchcheck_test.go` | The rendered patch check | A fake `k3s`, `apt-get` and `uname`, a scratch `/boot`, and a local HTTPS server that plays the k3s channels and GitHub's release listing, with the clock set by `MITSTACK_NOW` |

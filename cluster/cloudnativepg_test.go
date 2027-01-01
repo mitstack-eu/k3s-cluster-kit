@@ -132,18 +132,18 @@ func (e ciliumEndpoint) selectedBy(t *testing.T, selector any) bool {
 	expressions, _ := testutil.Dig(selector, "matchExpressions").([]any)
 	for _, x := range expressions {
 		key, _ := testutil.Dig(x, "key").(string)
-		_, has := e[key]
-		switch testutil.Dig(x, "operator") {
-		case "Exists":
-			if !has {
+		value, has := e[key]
+		switch operator := testutil.Dig(x, "operator"); operator {
+		case "NotIn":
+			if values, _ := testutil.Dig(x, "values").([]any); has && slices.Contains(values, any(value)) {
 				return false
 			}
-		case "DoesNotExist":
-			if has {
+		case "Exists", "DoesNotExist":
+			if has != (operator == "Exists") {
 				return false
 			}
 		default:
-			t.Fatalf("the policy uses matchExpressions operator %v, which this test does not evaluate", testutil.Dig(x, "operator"))
+			t.Fatalf("the policy uses matchExpressions operator %v, which this test does not evaluate", operator)
 		}
 	}
 	return true

@@ -6,7 +6,7 @@ import (
 	"text/template"
 )
 
-//go:embed scripts/refusal-reason.sh scripts/mitstack-enrol.sh scripts/mitstack-install-k3s.sh scripts/mitstack-hcloud-node.sh scripts/nodeagent/node-agent.yaml scripts/nodeagent/digest
+//go:embed scripts/refusal-reason.sh scripts/mitstack-enrol.sh scripts/mitstack-install-k3s.sh scripts/mitstack-hcloud-node.sh scripts/nodeagent/node-agent.yaml scripts/nodeagent/state-watcher.yaml scripts/nodeagent/digest
 var scriptFiles embed.FS
 
 func script(name string) string {

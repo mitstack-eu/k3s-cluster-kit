@@ -456,7 +456,7 @@ type configMap struct {
 }
 
 // notificationsService's bearer is the $platform-token key of argocd-notifications-secret, so no token is in the repository.
-const notificationsService = `url: https://api.mitstack.dev/v1/gitops-notifications
+const notificationsService = `url: ` + PlatformOrigin + `/v1/gitops-notifications
 headers:
   - name: Authorization
     value: Bearer $platform-token
