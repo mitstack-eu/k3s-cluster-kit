@@ -104,12 +104,13 @@ with, which the platform checks the watcher's own requests against.
 
 The watcher's account may list and watch the kinds it judges or states facts
 of. It may also mint a ten-minute token that proves one request, or one set of
-those public keys, to the platform. It can read no Secret and write nothing. A `CiliumNetworkPolicy` lets it reach DNS, the API
-server and the platform's name, and lets nothing reach it. The node agent's
-own policy, `mitstack-node-egress`, allows HTTPS to every address and Cilium
-adds policies up, so that policy leaves the watcher's pod out. On a repository
-seeded before release 0.6.0 it does not, and the watcher may reach any address
-on port 443 there until `cluster/node-agent.yaml` is written again.
+those public keys, to the platform. It can read no Secret and write nothing. A
+`CiliumNetworkPolicy` lets it reach DNS, the API server and the platform's
+name, and lets nothing reach it. The node agent's own policy,
+`mitstack-node-egress`, allows HTTPS to every address and Cilium adds policies
+up, so that policy leaves the watcher's pod out. On a repository seeded before
+release 0.6.0 it does not, and the watcher may reach any address on port 443
+there until `cluster/node-agent.yaml` is written again.
 
 ## Where each part lives
 
