@@ -80,10 +80,12 @@ The watcher also sends the platform the
 [facts](https://github.com/mitstack-eu/talos-cluster-kit#the-facts-the-watcher-sends)
 blocks read of the cluster, such as each node's allocatable CPU and memory and
 each database's last backup. An image built from release 0.6.0 judges, but
-sends no facts. Each fact has the value the node report carries, and the
-platform hears of a change within seconds. The node report itself goes on as
-before, and a block falls back to it on a cluster that sends no facts. A k3s
-cluster differs from a Talos one in three ways:
+sends no facts. Each fact has the value the node report carries, save that a
+message that repeats a password or a token holds `(hidden)` in its place and
+that a pod's fact leaves out what a failed container printed. The platform
+hears of a change within seconds. The node report itself goes on as before, and
+a block falls back to it on a cluster that sends no facts. A k3s cluster
+differs from a Talos one in four ways:
 
 - It states no `etcd-members`, `ingress-answers`, `gateways` or `runners`,
   since nothing on it reads them.
@@ -91,6 +93,11 @@ cluster differs from a Talos one in three ways:
   CloudNativePG, is null, which a reader takes for unknown.
 - `subscription-objects` leaves out pods, StatefulSets, DaemonSets, ConfigMaps,
   Secrets, storage claims and certificates, which the node report does list.
+  The fact names the kinds it was read for, so a reader takes any of these
+  others for unknown and not for gone.
+- `applied-objects` holds the health of an Application, and leaves out the
+  health of each of its objects while Argo CD keeps that off the Application.
+  Argo CD 3 does so by default, and this kit leaves the default as it is.
 
 With its facts the watcher sends the public keys the API server signs tokens
 with, which the platform checks the watcher's own requests against.
