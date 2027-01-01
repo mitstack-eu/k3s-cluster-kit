@@ -85,7 +85,8 @@ image therefore takes two releases: one carrying the new sources, which the
 block's `main` signs, and one moving `scripts/nodeagent/digest` to the digest
 it signed. A block writes `cluster/state-watcher.yaml` only once that digest
 names an image that holds `state-watcher`, since the pod cannot start from an
-older one.
+older one. The facts the watcher sends take a new image in the same way, since
+its program is part of the image and not of that file.
 
 ### How placeholders are filled
 

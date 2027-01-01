@@ -76,9 +76,28 @@ from an image built before release 0.6.0. Before you call
 `RenderStateWatcher`, check that `cluster/scripts/nodeagent/digest` names a
 newer one, as [the development page](docs/development.md) explains.
 
-The watcher's account may list and watch the kinds it judges, and may mint a
-ten-minute token that proves one request to the platform. It can read no
-Secret and write nothing. A `CiliumNetworkPolicy` lets it reach DNS, the API
+The watcher also sends the platform the
+[facts](https://github.com/mitstack-eu/talos-cluster-kit#the-facts-the-watcher-sends)
+blocks read of the cluster, such as each node's allocatable CPU and memory and
+each database's last backup. An image built from release 0.6.0 judges, but
+sends no facts. Each fact has the value the node report carries, and the
+platform hears of a change within seconds. The node report itself goes on as
+before, and a block falls back to it on a cluster that sends no facts. A k3s
+cluster differs from a Talos one in three ways:
+
+- It states no `etcd-members`, `ingress-answers`, `gateways` or `runners`,
+  since nothing on it reads them.
+- A fact about something the cluster does not run, such as `databases` without
+  CloudNativePG, is null, which a reader takes for unknown.
+- `subscription-objects` leaves out pods, StatefulSets, DaemonSets, ConfigMaps,
+  Secrets, storage claims and certificates, which the node report does list.
+
+With its facts the watcher sends the public keys the API server signs tokens
+with, which the platform checks the watcher's own requests against.
+
+The watcher's account may list and watch the kinds it judges or states facts
+of. It may also mint a ten-minute token that proves one request, or one set of
+those public keys, to the platform. It can read no Secret and write nothing. A `CiliumNetworkPolicy` lets it reach DNS, the API
 server and the platform's name, and lets nothing reach it. The node agent's
 own policy, `mitstack-node-egress`, allows HTTPS to every address and Cilium
 adds policies up, so that policy leaves the watcher's pod out. On a repository
