@@ -8,6 +8,6 @@ metadata:
 spec:
   containers:
   - name: agent
-    image: ghcr.io/mitstack-eu/mitstack-node-agent@sha256:e2a9ca491a0f9092892048ebb499022c33613f374ef0a6ca74d6de2924029210
+    image: ghcr.io/mitstack-eu/mitstack-node-agent@sha256:d4bd300e8f61eb291ea187e68c4892be3c502f11ffe4c45969f2b35fe995c480
     resources:
       limits: {cpu: 100m, memory: 64Mi}
