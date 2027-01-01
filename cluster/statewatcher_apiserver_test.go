@@ -97,7 +97,7 @@ func mustRun(t *testing.T, stdin, program string, args ...string) string {
 // watchedAPIServer is a k3s API server without controllers or a kubelet, so a status holds what the test wrote, beside the platform's stand-in and the watcher.
 type watchedAPIServer struct {
 	server, watcher, origin string
-	// taken holds each request with states, and stated each one with facts.
+	// taken holds each request with states or without facts, and stated each one with facts.
 	taken, stated chan stateRequest
 	facts         map[string]stateFact
 }
