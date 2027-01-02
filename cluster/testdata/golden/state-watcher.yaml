@@ -170,7 +170,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: state-watcher
-        image: "ghcr.io/mitstack-eu/mitstack-node-agent@sha256:d4bd300e8f61eb291ea187e68c4892be3c502f11ffe4c45969f2b35fe995c480"
+        image: "ghcr.io/mitstack-eu/mitstack-node-agent@sha256:025816550ce23a0a6f2861ed067310c8a30f2d7871d611e79ada5dda73f5d416"
         command: [state-watcher]
         env:
         - {name: MITSTACK_PLATFORM_ORIGIN, value: "https://api.mitstack.dev"}

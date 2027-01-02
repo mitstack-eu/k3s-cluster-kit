@@ -1,6 +1,6 @@
 # The node report, the repository-token refresh and the metadata probe, with
 # the rights ADR 0087 grants each. The seed splices the pinned image digest in
-# at ghcr.io/mitstack-eu/mitstack-node-agent@sha256:d4bd300e8f61eb291ea187e68c4892be3c502f11ffe4c45969f2b35fe995c480, and a new digest reaches the cluster by one commit.
+# at ghcr.io/mitstack-eu/mitstack-node-agent@sha256:025816550ce23a0a6f2861ed067310c8a30f2d7871d611e79ada5dda73f5d416, and a new digest reaches the cluster by one commit.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -262,7 +262,7 @@ spec:
         fsGroup: 10001
       containers:
       - name: report
-        image: ghcr.io/mitstack-eu/mitstack-node-agent@sha256:d4bd300e8f61eb291ea187e68c4892be3c502f11ffe4c45969f2b35fe995c480
+        image: ghcr.io/mitstack-eu/mitstack-node-agent@sha256:025816550ce23a0a6f2861ed067310c8a30f2d7871d611e79ada5dda73f5d416
         command: [/bin/sh, -c, "sleep 120; while :; do mitstack-report; sleep 300; done"]
         env:
         - name: HOME
@@ -287,7 +287,7 @@ spec:
         - {name: api-token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
         - {name: tmp, mountPath: /tmp}
       - name: host
-        image: ghcr.io/mitstack-eu/mitstack-node-agent@sha256:d4bd300e8f61eb291ea187e68c4892be3c502f11ffe4c45969f2b35fe995c480
+        image: ghcr.io/mitstack-eu/mitstack-node-agent@sha256:025816550ce23a0a6f2861ed067310c8a30f2d7871d611e79ada5dda73f5d416
         command: [/bin/sh, -c, "while :; do mitstack-host; sleep 300; done"]
         securityContext:
           privileged: true
@@ -340,7 +340,7 @@ spec:
             fsGroup: 10001
           containers:
           - name: refresh
-            image: ghcr.io/mitstack-eu/mitstack-node-agent@sha256:d4bd300e8f61eb291ea187e68c4892be3c502f11ffe4c45969f2b35fe995c480
+            image: ghcr.io/mitstack-eu/mitstack-node-agent@sha256:025816550ce23a0a6f2861ed067310c8a30f2d7871d611e79ada5dda73f5d416
             command: [mitstack-repo-token]
             env:
             - name: HOME
