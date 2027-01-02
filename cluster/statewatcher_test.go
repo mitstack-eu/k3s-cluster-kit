@@ -47,11 +47,14 @@ func TestGolden_TheStateWatchersPodRunsItsModulesProgramFromTheImageAndBreaksNoA
 }
 
 func TestStateWatcher_ItsAccountMayListAndWatchWhatItJudgesAndMintItsOwnTokenAndNothingElse(t *testing.T) {
-	everywhere := []string{"[batch] [cronjobs jobs] [] [list watch]", "[] [pods nodes] [] [list watch]", "[apps] [deployments statefulsets daemonsets] [] [list watch]"}
+	everywhere := []string{"[batch] [cronjobs jobs] [] [list watch]", "[apps] [deployments statefulsets daemonsets] [] [list watch]",
+		"[] [pods nodes namespaces services serviceaccounts persistentvolumeclaims resourcequotas limitranges] [] [list watch]",
+		"[networking.k8s.io] [ingresses networkpolicies] [] [list watch]", "[rbac.authorization.k8s.io] [roles rolebindings] [] [list watch]",
+		"[argoproj.io] [applications appprojects] [] [list watch]", "[external-secrets.io] [externalsecrets] [] [list watch]",
+		"[postgresql.cnpg.io] [clusters databases databaseroles] [] [list watch]", "[barmancloud.cnpg.io] [objectstores] [] [list watch]"}
 	for namespace, own := range map[string][]string{
-		"argocd":        {"[argoproj.io] [applications] [] [list watch]"},
 		"mitstack-node": {"[] [serviceaccounts/token] [" + stateWatcherAccount + "] [create]"},
-		"kube-system":   nil, "app-shop": nil,
+		"argocd":        nil, "kube-system": nil, "app-shop": nil,
 	} {
 		var got []string
 		for _, rule := range grantedRules(t, stateWatcherDocs(t, PlatformOrigin), stateWatcherAccount, namespace) {

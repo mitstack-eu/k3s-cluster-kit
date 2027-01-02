@@ -26,8 +26,8 @@ spec:
   validations:
   - expression: >-
       object.spec.?audiences.orValue([]).size() == 2 && object.spec.audiences[0] == '__PLATFORM_ORIGIN__'
-      && object.spec.audiences[1].matches('^report-sha256:[0-9a-f]{64}$')
-    message: the state watcher's token proves one request to the platform and opens nothing else
+      && object.spec.audiences[1].matches('^(report|jwks)-sha256:[0-9a-f]{64}$')
+    message: the state watcher's token proves one request or one key set to the platform and opens nothing else
   - expression: object.spec.?expirationSeconds.orValue(3600) <= 600
     message: the state watcher's token lives ten minutes at most
 ---
@@ -104,7 +104,25 @@ rules:
   resources: [cronjobs, jobs]
   verbs: [list, watch]
 - apiGroups: [""]
-  resources: [pods, nodes]
+  resources: [pods, nodes, namespaces, services, serviceaccounts, persistentvolumeclaims, resourcequotas, limitranges]
+  verbs: [list, watch]
+- apiGroups: [networking.k8s.io]
+  resources: [ingresses, networkpolicies]
+  verbs: [list, watch]
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [roles, rolebindings]
+  verbs: [list, watch]
+- apiGroups: [argoproj.io]
+  resources: [applications, appprojects]
+  verbs: [list, watch]
+- apiGroups: [external-secrets.io]
+  resources: [externalsecrets]
+  verbs: [list, watch]
+- apiGroups: [postgresql.cnpg.io]
+  resources: [clusters, databases, databaseroles]
+  verbs: [list, watch]
+- apiGroups: [barmancloud.cnpg.io]
+  resources: [objectstores]
   verbs: [list, watch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -114,30 +132,6 @@ metadata:
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: mitstack-state-watcher
-subjects:
-- kind: ServiceAccount
-  name: mitstack-state-watcher
-  namespace: mitstack-node
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: mitstack-state-watcher
-  namespace: argocd
-rules:
-- apiGroups: [argoproj.io]
-  resources: [applications]
-  verbs: [list, watch]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: mitstack-state-watcher
-  namespace: argocd
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
   name: mitstack-state-watcher
 subjects:
 - kind: ServiceAccount
@@ -188,9 +182,12 @@ spec:
         - {name: TIME_FILE, value: /tmp/state-times.json}
         - {name: ARGOCD_NAMESPACE, value: argocd}
         - {name: CLUSTER_APPLICATIONS, value: "__CLUSTER_APPLICATIONS__"}
+        # A dead connection is found out within the ten seconds a reading waits for its watches.
+        - {name: HTTP2_READ_IDLE_TIMEOUT_SECONDS, value: "5"}
+        - {name: HTTP2_PING_TIMEOUT_SECONDS, value: "3"}
         resources:
-          requests: {cpu: 10m, memory: 64Mi}
-          limits: {cpu: 500m, memory: 256Mi}
+          requests: {cpu: 10m, memory: 128Mi}
+          limits: {cpu: 500m, memory: 512Mi}
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
